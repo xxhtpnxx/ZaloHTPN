@@ -9,7 +9,7 @@ UIImage *HTDot(uint32_t rgb);
 void HTShowError(UIViewController *from, NSString *title, NSError *_Nullable error);
 BOOL HTLockEnabled(void);
 void HTSetLockEnabled(BOOL enabled);
-/// Sáng hoặc tối theo lựa chọn của người dùng; chưa chọn thì theo máy.
+/// Sáng hoặc tối theo lựa chọn của người dùng; chưa chọn thì tối.
 UIUserInterfaceStyle HTStyle(void);
 void HTSetDark(BOOL dark, UIWindow *_Nullable window);
 typedef NS_ENUM(NSInteger, HTButtonPlace) {
@@ -62,6 +62,16 @@ UIImage *HTToneSwatch(NSInteger tone, UITraitCollection *traits);
 UIColor *HTBackground(BOOL grouped);
 /// Nền của khối nằm trên nền grouped.
 UIColor *HTCard(void);
+
+/// Màu quanh các khung trong danh sách khách; các khung luôn trắng.
+extern const NSInteger HTGapCount;
+extern const NSInteger HTCustomGap;
+NSString *HTGapName(NSInteger gap);
+NSInteger HTGap(void);
+void HTSetGap(NSInteger gap);
+void HTSetCustomGap(UIColor *color);
+UIColor *HTGapColor(NSInteger gap);
+UIImage *HTSwatch(UIColor *color);
 /// Áp màu nền cho thanh tiêu đề.
 void HTApplyLook(UINavigationController *nav);
 
@@ -117,6 +127,19 @@ extern const CGFloat HTChipBarHeight;
 void HTOpenChat(HTCustomer *customer, UIViewController *from);
 /// Kết quả từng kiểu link ở lần mở gần nhất, không chứa mã chat.
 NSString *HTOpenChatLog(void);
+
+#pragma mark - Bảng chọn
+
+@interface HTSheetItem : NSObject
++ (instancetype)title:(NSString *)title symbol:(NSString *)symbol rgb:(uint32_t)rgb action:(void (^)(void))action;
+@end
+
+/// Bảng trượt lên từ dưới: hàng nút chính, các dòng gợi ý, rồi hàng ô nhỏ có biểu tượng.
+@interface HTSheet : UIViewController
+- (instancetype)initWithName:(NSString *)name detail:(NSString *)detail;
+@property (nonatomic, strong, nullable) UIImage *avatar;
+@property (nonatomic, copy) NSArray<HTSheetItem *> *primary, *rows, *small;
+@end
 
 #pragma mark - Màn hình
 

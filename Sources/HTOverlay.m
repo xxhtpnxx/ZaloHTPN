@@ -235,24 +235,28 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     }
 
     NSString *title = thread.title.length ? thread.title : @"Đoạn chat này";
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:@"Chat này chưa có thẻ khách."
-                                                       preferredStyle:UIAlertControllerStyleActionSheet];
+    HTSheet *sheet = [[HTSheet alloc] initWithName:title detail:@"Chưa có thẻ khách"];
+    sheet.avatar = thread.avatar;
+    if (!thread.avatar) { // ảnh tải xong sau khi bảng đã mở
+        __weak HTSheet *weakSheet = sheet;
+        [thread whenAvatarReady:^(UIImage *image) { thread.avatar = weakSheet.avatar = image; }];
+    }
     if (!keyTaken) {
-        [a addAction:[UIAlertAction actionWithTitle:@"Lưu nhanh" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-            [self quickSave:thread];
-        }]];
-        [a addAction:[UIAlertAction actionWithTitle:@"Lưu và ghi nhu cầu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-            HTCustomer *c = [self store:thread];
-            if (!c) return;
-            HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:c];
-            card.chatAvatar = thread.avatar;
-            card.phoneSource = thread;
-            card.startsWithNote = YES;
-            [self showCard:card];
-        }]];
+        sheet.primary = @[
+            [HTSheetItem title:@"Lưu nhanh" symbol:@"bolt.fill" rgb:0x1769D6 action:^{ [self quickSave:thread]; }],
+            [HTSheetItem title:@"Ghi nhu cầu" symbol:@"pencil" rgb:0x23724A action:^{
+                HTCustomer *c = [self store:thread];
+                if (!c) return;
+                HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:c];
+                card.chatAvatar = thread.avatar;
+                card.phoneSource = thread;
+                card.startsWithNote = YES;
+                [self showCard:card];
+            }],
+        ];
     } else {
         // Mã chat đang gắn với một thẻ tên khác: để người dùng tự kiểm tra rồi mới lưu.
-        [a addAction:[UIAlertAction actionWithTitle:@"Tạo thẻ khách mới" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        sheet.primary = @[[HTSheetItem title:@"Tạo thẻ khách mới" symbol:@"plus" rgb:0x1769D6 action:^{
             HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:[HTCustomer new]];
             card.thread = thread;
             card.chatAvatar = thread.avatar;
@@ -262,27 +266,24 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
         }]];
     }
     NSArray<HTCustomer *> *possible = HTPossibleMatches(thread, all);
+    NSMutableArray *rows = [NSMutableArray array];
     for (HTCustomer *c in [possible subarrayWithRange:NSMakeRange(0, MIN(possible.count, 3u))]) {
         NSString *who = [NSString stringWithFormat:@"Có phải %@%@?", c.name.length ? c.name : c.phone,
                          c.name.length && c.phone.length ? [@" · " stringByAppendingString:c.phone] : @""];
-        [a addAction:[UIAlertAction actionWithTitle:who style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-            [self attach:c to:thread];
-        }]];
+        [rows addObject:[HTSheetItem title:who symbol:@"person.fill.questionmark" rgb:0x1769D6 action:^{ [self attach:c to:thread]; }]];
     }
-    if (!keyTaken && thread.key.length) [a addAction:[UIAlertAction actionWithTitle:@"Không phải khách" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+    sheet.rows = rows;
+    NSMutableArray *small = [NSMutableArray array];
+    if (all.count) [small addObject:[HTSheetItem title:@"Gắn khách cũ" symbol:@"link" rgb:0x7A56C9 action:^{ [self pickCustomerFor:thread]; }]];
+    [small addObject:[HTSheetItem title:@"Danh sách" symbol:@"person.2.fill" rgb:0xB3640A action:^{ [self showCard:nil]; }]];
+    if (!keyTaken && thread.key.length) [small addObject:[HTSheetItem title:@"Không là khách" symbol:@"person.fill.xmark" rgb:0x6B6775 action:^{
         HTSetSkipped(thread.key, title);
         [self refreshButton];
         [self toast:@"Đã ẩn nút ở chat này" undo:^{ HTSetSkipped(thread.key, nil); }];
     }]];
-    if (all.count) [a addAction:[UIAlertAction actionWithTitle:@"Gắn với khách đã có" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        [self pickCustomerFor:thread];
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Xem danh sách khách" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        [self showCard:nil];
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
-    a.popoverPresentationController.sourceView = _button;
-    [self presentViewController:a animated:YES completion:nil];
+    sheet.small = small;
+    [self hideToast];
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 #pragma mark - Lưu nhanh

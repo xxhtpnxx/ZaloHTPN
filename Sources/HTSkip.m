@@ -44,7 +44,7 @@ BOOL HTIsSkipped(HTThread *t) {
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return _keys.count ? @"Các chat này không hiện nút. Chạm vào một chat để hiện nút trở lại."
-                       : @"Chưa có chat nào. Trong một chat chưa lưu, bấm nút rồi chọn Không phải khách.";
+                       : @"Chưa có chat nào. Trong một chat chưa lưu, bấm nút rồi chọn Không là khách.";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {

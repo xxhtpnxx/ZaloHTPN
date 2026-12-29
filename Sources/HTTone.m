@@ -1,12 +1,13 @@
 #import "HTUI.h"
 
-static NSString *const kToneKey = @"ZaloHTPN.tone";
+static NSString *const kToneKey = @"ZaloHTPN.tone2"; // đổi khóa ở bản có danh sách khung trắng để mọi máy nhận màu mặc định mới
 static NSString *const kCustomKey = @"ZaloHTPN.customColor";
 const NSInteger HTCustomTone = -1;
 
 // Mỗi tông có hai cặp nền/khối: cho chế độ sáng và chế độ tối. Tông 0 dùng màu gốc của iOS.
 static const struct { __unsafe_unretained NSString *name; uint32_t light, lightCard, dark, darkCard; } kTones[] = {
     {@"Gốc (trắng, đen)", 0xFFFFFF, 0xFFFFFF, 0x000000, 0x1C1C1E},
+    {@"Đen dịu, xám trắng", 0xF0F2F5, 0xFFFFFF, 0x17181B, 0x26272B},
     {@"Xám nhạt", 0xF1F1F4, 0xFFFFFF, 0x2B2B2F, 0x39393E},
     {@"Xám sáng", 0xE6E6EB, 0xF7F7FA, 0x3A3A40, 0x48484F},
     {@"Xanh dương", 0xE8F1FB, 0xFFFFFF, 0x1E2D40, 0x2A3B51},
@@ -115,16 +116,50 @@ UIColor *HTSecondary(void) {
     }];
 }
 
-UIImage *HTToneSwatch(NSInteger tone, UITraitCollection *traits) {
-    BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+UIImage *HTSwatch(UIColor *color) {
     UIImage *i = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(24, 24)] imageWithActions:^(UIGraphicsImageRendererContext *c) {
         UIBezierPath *p = [UIBezierPath bezierPathWithOvalInRect:CGRectMake(1, 1, 22, 22)];
-        [(tone == HTCustomTone ? HTCustomColor() : HTColor(dark ? kTones[tone].dark : kTones[tone].light)) setFill];
+        [color setFill];
         [p fill];
         [UIColor.systemGrayColor setStroke];
         [p stroke];
     }];
     return [i imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
+UIImage *HTToneSwatch(NSInteger tone, UITraitCollection *traits) {
+    BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+    return HTSwatch(tone == HTCustomTone ? HTCustomColor() : HTColor(dark ? kTones[tone].dark : kTones[tone].light));
+}
+
+#pragma mark - Nền quanh khung khách
+
+static NSString *const kGapKey = @"ZaloHTPN.gap";
+static NSString *const kGapCustomKey = @"ZaloHTPN.gapCustom";
+const NSInteger HTCustomGap = -1;
+static const NSInteger kGapSame = 2; // liền màu với phần trên
+static const struct { __unsafe_unretained NSString *name; uint32_t rgb; } kGaps[] = {
+    {@"Xanh nhạt", 0xDBE8FA}, {@"Xanh đậm", 0x24446F}, {@"Liền màu phần trên", 0}, {@"Xám Messenger", 0xE9ECF0}, {@"Xanh ngọc", 0xD3EBE6}, {@"Kem", 0xF2E8D6},
+};
+const NSInteger HTGapCount = sizeof kGaps / sizeof *kGaps;
+
+NSString *HTGapName(NSInteger gap) { return kGaps[gap].name; }
+
+NSInteger HTGap(void) {
+    NSInteger g = [NSUserDefaults.standardUserDefaults integerForKey:kGapKey];
+    return g >= HTCustomGap && g < HTGapCount ? g : 0;
+}
+
+void HTSetGap(NSInteger gap) { [NSUserDefaults.standardUserDefaults setInteger:gap forKey:kGapKey]; }
+
+void HTSetCustomGap(UIColor *color) {
+    [NSUserDefaults.standardUserDefaults setInteger:HTRGB(color) forKey:kGapCustomKey];
+    HTSetGap(HTCustomGap);
+}
+
+UIColor *HTGapColor(NSInteger gap) {
+    if (gap == HTCustomGap) return HTColor((uint32_t)[NSUserDefaults.standardUserDefaults integerForKey:kGapCustomKey] & 0xFFFFFF);
+    return gap == kGapSame ? HTBackground(NO) : HTColor(kGaps[gap].rgb);
 }
 
 void HTApplyLook(UINavigationController *nav) {

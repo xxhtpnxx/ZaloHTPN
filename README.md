@@ -41,7 +41,12 @@ Chạm để mở thẻ của chat đang xem, nhấn giữ (hai kiểu đầu) �
 ## Chỉ để ý tới khách
 
 - **Chat đã có thẻ**: nút sáng theo màu nhãn. Thẻ chưa có SĐT thì tweak đọc tin để nhắc khi khách gửi số.
-- **Chat chưa lưu**: nút mờ, tweak không đọc tin. Bấm nút để **Lưu nhanh**, **Lưu và ghi nhu cầu**, hoặc chọn **Không phải khách**.
+- **Chat chưa lưu**: nút mờ, tweak không đọc tin. Bấm nút để **Lưu nhanh**, **Ghi nhu cầu**, hoặc chọn **Không là khách**.
 - **Nhóm chat và chat không phải khách**: ẩn nút. Đổi lại ở danh sách khách → **⋯** (hai mục "Ẩn nút ở nhóm chat" và "Chat không phải khách").
 
 Danh sách "Không phải khách" chỉ nằm trong máy, không đi kèm file sao lưu.
+
+## Danh sách khách
+
+- Mỗi khách một khung trắng, nhãn và ngày ở góc phải. Nút bảng màu đổi nền quanh khung và màu phần trên.
+- Nút lịch lọc theo **Tuần 1–4** của tháng này (ngày 1–7, 8–14, 15–21, 22–hết tháng), **Tháng này**, hoặc **3, 6, 9, 12 tháng** gần đây, tính theo ngày lưu hoặc ngày sửa. Dùng chung được với lọc nhãn và ô tìm kiếm.

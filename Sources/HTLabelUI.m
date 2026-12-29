@@ -86,6 +86,10 @@ const CGFloat HTChipBarHeight = 2 * 34 + 8 + 2 * 10;
         cfg.background.backgroundColor = [color colorWithAlphaComponent:0.22];
         cfg.background.strokeColor = color;
         cfg.background.strokeWidth = 1.5;
+        if (!image) { // "Tất cả"
+            cfg.background.backgroundColor = cfg.background.strokeColor = HTColor(0x1769D6);
+            cfg.baseForegroundColor = UIColor.whiteColor;
+        }
     }
     UIButton *b = [UIButton buttonWithConfiguration:cfg primaryAction:[UIAction actionWithHandler:^(__kindof UIAction *a) { action(); }]];
     if (selected) b.accessibilityTraits |= UIAccessibilityTraitSelected;
