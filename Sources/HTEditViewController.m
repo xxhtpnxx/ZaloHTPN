@@ -32,7 +32,7 @@ static NSString *HTClean(NSString *s) {
     NSArray<UITableViewCell *> *_photoRows, *_infoRows, *_labelRows, *_addressRows, *_noteRows, *_headRows, *_phoneCells;
     UITableViewCell *_phoneCell, *_scanCell;
     NSArray<HTFoundPhone *> *_found;
-    BOOL _scanning;
+    BOOL _scanning, _quiet;
     NSString *_autoPhone; // số vừa tự điền, để ghi chú dưới ô
     BOOL _unlink;
 }
@@ -270,15 +270,36 @@ static NSString *HTClean(NSString *s) {
         [phoneSource whenAvatarReady:^(UIImage *image) { weakSelf.chatAvatar = image; }];
     }
     [self refreshFound];
+    __weak typeof(self) weakSelf = self;
+    if (phoneSource) [HTPhoneScan scanHistory:phoneSource done:^{ [weakSelf historyDone]; }];
+}
+
+/// Kho tin nhắn không có số nào thì tự cuộn tìm ngầm phía sau thẻ, mỗi đoạn chat một lần cho tới khi mở lại app.
+- (void)historyDone {
+    [self refreshFound];
+    static NSMutableSet *tried;
+    if (!tried) tried = [NSMutableSet set];
+    NSString *slot = self.phoneSource.key.length ? self.phoneSource.key : self.phoneSource.title;
+    if (_scanning || _found.count || HTClean(_phone.text).length || [tried containsObject:slot]) return;
+    [tried addObject:slot];
+    __weak typeof(self) weakSelf = self;
+    // Chờ thẻ mở hẳn, vì quét cần biết màn hình chat phía sau.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        typeof(self) me = weakSelf;
+        if (!me.viewIfLoaded.window || me->_scanning) return;
+        me->_quiet = YES;
+        [me toggleScan];
+    });
 }
 
 - (void)refreshFound {
-    _found = [HTPhoneScan phonesIn:self.phoneSource];
+    NSArray *all = [HTPhoneScan phonesIn:self.phoneSource];
+    _found = [all subarrayWithRange:NSMakeRange(0, MIN(all.count, 8u))]; // cả lịch sử chat có thể có rất nhiều số
     NSMutableArray<HTFoundPhone *> *customer = [NSMutableArray array];
     // Số trong hồ sơ Zalo chắc chắn hơn số nhắn trong chat.
     if (_found.firstObject.sender == HTSenderProfile) [customer addObject:_found.firstObject];
     else for (HTFoundPhone *p in _found) if (p.sender == HTSenderCustomer) [customer addObject:p];
-    if (customer.count == 1 && !HTClean(_phone.text).length) {
+    if (customer.count == 1 && !_phone.isFirstResponder && !HTClean(_phone.text).length) {
         _phone.text = customer[0].number;
         _autoPhone = customer[0].number;
     }
@@ -330,7 +351,7 @@ static NSString *HTClean(NSString *s) {
 
 - (void)toggleScan {
     if (_scanning) { [HTPhoneScan stop]; return; }
-    [self.view endEditing:YES];
+    if (!_quiet) [self.view endEditing:YES];
     _scanning = YES;
     [self showFound];
     __weak typeof(self) weakSelf = self;
@@ -339,7 +360,9 @@ static NSString *HTClean(NSString *s) {
         if (!me) return;
         me->_scanning = NO;
         [me refreshFound];
-        if (!found && me.viewIfLoaded.window && !me.presentedViewController) HTShowError(me, @"Không thấy thêm SĐT nào trong phần tin nhắn đã quét.", nil);
+        BOOL quiet = me->_quiet;
+        me->_quiet = NO;
+        if (!found && !quiet && me.viewIfLoaded.window && !me.presentedViewController) HTShowError(me, @"Không thấy thêm SĐT nào trong phần tin nhắn đã quét.", nil);
     }];
 }
 

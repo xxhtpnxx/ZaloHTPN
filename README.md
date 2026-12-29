@@ -22,3 +22,8 @@ Build: `./build.sh` (Linux, cần `clang`, `lld`, `dpkg-deb`, `git`). Đổi `Ve
 
 Mặc định lưu vào `/var/jb/var/mobile/Documents/HTPN-SaoLuu`, xem bằng Filza. Xóa app không mất, nhưng **gỡ jailbreak hoặc
 restore máy thì mất**, nên thỉnh thoảng hãy gửi thêm một bản lên iCloud hay máy khác. Máy không cho ghi vào đó thì tweak hỏi chỗ lưu.
+
+## Quét SĐT
+
+Theo thứ tự: tin đang hiện trên màn hình, kho tin nhắn mà app đã lưu trong máy (đọc trên bản sao tạm rồi xóa ngay), cuối cùng là tự
+cuộn đoạn chat phía sau thẻ. Tất cả chạy trong máy; chỉ giữ lại số điện thoại, trong bộ nhớ, cho tới khi tắt app.

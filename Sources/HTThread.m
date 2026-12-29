@@ -4,6 +4,7 @@
 //     _displayName                            : tên đang hiện
 //     _profileEntity.avatarurl, .mobile       : ảnh đại diện, SĐT trong hồ sơ
 // Không đọc được trường nào thì trả về rỗng.
+#import "HTHistory.h"
 #import "HTPhoneScan.h"
 #import "HTParser.h"
 #import "HTUI.h"
@@ -144,6 +145,7 @@ static void HTFetchAvatar(NSString *link, void (^block)(UIImage *)) {
 }
 
 - (BOOL)isGroup { return [self.link hasPrefix:@"2:"]; }
+- (NSArray<NSString *> *)ids { return self.link.length > 2 ? @[[self.link substringFromIndex:2]] : @[]; }
 
 + (UIViewController *)chatControllerInScene:(UIWindowScene *)scene { return HTChatController(scene); }
 
@@ -160,6 +162,7 @@ static void HTFetchAvatar(NSString *link, void (^block)(UIImage *)) {
     } else {
         t.key = t.link = @"";
     }
+    t.myID = HTString(model, @[@"_ownerId"]);
     id profile = HTField(vc, @"_profileEntity");
     NSString *title = HTString(vc, @[@"_displayName", @"_titleString"]) ?: vc.title ?: vc.navigationItem.title ?: HTString(profile, @[@"displayname"]);
     t.title = [title ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -213,6 +216,7 @@ static void HTFetchAvatar(NSString *link, void (^block)(UIImage *)) {
     [s appendFormat:@"Link ảnh: %@, ảnh: %@\nSĐT hồ sơ: %@\nLần mở chat gần nhất: %@\n", t && t->_avatarLink ? @"có" : @"KHÔNG",
         t.avatar ? [NSString stringWithFormat:@"%.0f px", t.avatar.size.width * t.avatar.scale] : @"KHÔNG", t.profilePhone ? @"có" : @"không", HTOpenChatLog()];
     if (t) [s appendString:[HTPhoneScan diagnosticsInScene:scene]];
+    [s appendFormat:@"Kho tin nhắn: %@\n", [HTHistory log]];
     UIViewController *vc = HTChatController(scene);
     for (Class c = vc.class; c && c != UIViewController.class; c = class_getSuperclass(c)) {
         unsigned n = 0;

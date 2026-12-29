@@ -12,15 +12,19 @@ static NSString *const kStrong = @"\\b(?:phuong|quan|huyen|thi xa|thi tran|thanh
 static NSString *const kWeak = @"\\b(?:duong|xa|tinh|ap|thon|ngo|ngach|hem|to|khu|toa|tang|lo|pho|chung|so)\\b";
 static NSString *const kHouse = @"\\b[0-9]+[a-z]?(?:/[0-9]+[a-z]?)*\\s*,?\\s+[a-z]";
 
+/// Dùng được từ nhiều thread.
 static NSRegularExpression *HTRegex(NSString *pattern) {
     static NSMutableDictionary *cache;
-    if (!cache) cache = [NSMutableDictionary dictionary];
-    NSRegularExpression *re = cache[pattern];
-    if (!re) {
-        re = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
-        cache[pattern] = re;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ cache = [NSMutableDictionary dictionary]; });
+    @synchronized (cache) {
+        NSRegularExpression *re = cache[pattern];
+        if (!re) {
+            re = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+            cache[pattern] = re;
+        }
+        return re;
     }
-    return re;
 }
 
 NSString *HTFold(NSString *s) {

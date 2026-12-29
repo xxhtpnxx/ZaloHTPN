@@ -1,4 +1,5 @@
 #import "HTPhoneScan.h"
+#import "HTHistory.h"
 #import "HTParser.h"
 
 @implementation HTFoundPhone
@@ -108,6 +109,25 @@ static NSUInteger gRun; // tăng lên để hủy lượt quét đang chạy
             [out addObject:p];
         }
     return out;
+}
+
++ (void)scanHistory:(HTThread *)thread done:(void (^)(void))done {
+    static NSMutableDictionary<NSString *, NSDate *> *last;
+    static NSMutableDictionary<NSString *, NSMutableArray *> *waiting; // đang quét dở: chờ chung kết quả
+    if (!last) { last = [NSMutableDictionary dictionary]; waiting = [NSMutableDictionary dictionary]; }
+    NSString *slot = HTSlot(thread);
+    if (waiting[slot]) { if (done) [waiting[slot] addObject:[done copy]]; return; }
+    if (last[slot] && -last[slot].timeIntervalSinceNow < 60) { if (done) done(); return; }
+    waiting[slot] = done ? [NSMutableArray arrayWithObject:[done copy]] : [NSMutableArray array];
+    [HTHistory scan:thread done:^(NSDictionary<NSString *, NSNumber *> *numbers) {
+        NSMutableDictionary *found = HTResults()[slot] ?: [NSMutableDictionary dictionary];
+        for (NSString *n in numbers) found[n] = @(HTMergeSender(found[n], numbers[n].integerValue));
+        if (found.count) HTResults()[slot] = found;
+        last[slot] = [NSDate date];
+        NSArray *blocks = waiting[slot];
+        [waiting removeObjectForKey:slot];
+        for (void (^b)(void) in blocks) b();
+    }];
 }
 
 + (void)stop { gRun++; }

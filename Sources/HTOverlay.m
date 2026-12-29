@@ -264,6 +264,7 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     NSString *state = [NSString stringWithFormat:@"%d|%lu|%@|%@|%@", phone, (unsigned long)HTStore.shared.revision, t.key ?: @"-", t.title ?: @"-", t.link ?: @"-"];
     if ([state isEqualToString:_buttonState]) return;
     _buttonState = state;
+    if (t) [HTPhoneScan scanHistory:t done:nil]; // xong thì lần kiểm tra kế sẽ đổi biểu tượng nút
     HTCustomer *c = t ? HTExactMatch(t, [HTStore.shared allCustomers:nil] ?: @[]) : nil;
     if (c && t.title.length && ![t.title isEqualToString:c.threadTitle]) [HTStore.shared setThreadTitle:t.title for:c];
     UIButtonConfiguration *cfg = _button.configuration;

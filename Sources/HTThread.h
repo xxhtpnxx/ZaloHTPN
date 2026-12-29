@@ -8,6 +8,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *link;  // "1:<mã người>" hoặc "2:<mã nhóm>", "" nếu không đọc được
 @property (nonatomic, copy) NSString *title; // tên đang hiện, theo biệt danh bạn đặt; "" nếu không đọc được
 @property (nonatomic, readonly) BOOL isGroup;
+/// Mã của người hoặc nhóm này, để tìm trong kho tin nhắn.
+@property (nonatomic, readonly) NSArray<NSString *> *ids;
+/// Mã tài khoản đang đăng nhập.
+@property (nonatomic, copy, nullable) NSString *myID;
 /// SĐT trong hồ sơ Zalo của người này, nil nếu Zalo không cho thấy.
 @property (nonatomic, copy, nullable) NSString *profilePhone;
 /// Ảnh đại diện tải từ link trong hồ sơ; nil khi chưa tải xong.

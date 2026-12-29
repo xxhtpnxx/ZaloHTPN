@@ -10,8 +10,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y clang lld
-      - run: python3 tests/test_parser.py && python3 tests/test_schema.py && python3 tests/test_backup.py
+      - run: sudo apt-get update && sudo apt-get install -y clang lld libsqlite3-dev
+      - run: python3 tests/test_parser.py && python3 tests/test_schema.py && python3 tests/test_backup.py && python3 tests/test_dbscan.py
       - run: ./build.sh
       - uses: actions/upload-artifact@v4
         with:

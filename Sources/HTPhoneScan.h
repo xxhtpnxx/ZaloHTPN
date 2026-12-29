@@ -21,11 +21,16 @@ typedef NS_ENUM(NSInteger, HTSender) {
 + (void)scanVisible:(HTThread *)thread scene:(nullable UIWindowScene *)scene;
 /// Số trong hồ sơ, rồi số khách gửi đứng trước; số của mình đứng cuối.
 + (NSArray<HTFoundPhone *> *)phonesIn:(HTThread *)thread;
+/// Đọc toàn bộ tin nhắn cũ đã lưu trong máy, không cần cuộn. Mỗi đoạn chat nhiều nhất một lần mỗi phút.
++ (void)scanHistory:(HTThread *)thread done:(nullable void (^)(void))done;
 /// Cuộn ngược lên để quét tin cũ, dừng khi thấy số khách gửi, hết tin, hoặc gọi stop. Xong thì trả về chỗ cũ.
 + (void)scanOlder:(HTThread *)thread scene:(nullable UIWindowScene *)scene
          progress:(void (^)(NSInteger page))progress done:(void (^)(BOOL found))done;
 + (void)stop;
 + (NSString *)diagnosticsInScene:(nullable UIWindowScene *)scene;
 @end
+
+/// Gộp hai lần thấy cùng một số.
+HTSender HTMergeSender(NSNumber *_Nullable old, HTSender side);
 
 NS_ASSUME_NONNULL_END
