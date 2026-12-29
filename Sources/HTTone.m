@@ -162,6 +162,59 @@ UIColor *HTGapColor(NSInteger gap) {
     return gap == kGapSame ? HTBackground(NO) : HTColor(kGaps[gap].rgb);
 }
 
+#pragma mark - Màu khung khách
+
+static NSString *const kFrameKey = @"ZaloHTPN.frame";
+static NSString *const kFrameCustomKey = @"ZaloHTPN.frameCustom";
+const NSInteger HTAutoFrame = 0;
+const NSInteger HTCustomFrame = -1;
+static const struct { __unsafe_unretained NSString *name; uint32_t rgb; } kFrames[] = {
+    {@"Theo công tắc sáng tối", 0},
+    {@"Tối dịu", 0x292B30}, {@"Xanh đêm", 0x1F2C40}, {@"Than ấm", 0x302B27}, {@"Xanh rêu", 0x22332B}, {@"Tím than", 0x2B2740},
+    {@"Xám nhẹ", 0xD9DCE1}, {@"Xanh khói", 0xCBD7E8}, {@"Kem dịu", 0xE6DECF}, {@"Xanh ngọc nhạt", 0xCFE3DD}, {@"Hồng đất", 0xEAD6D3}, {@"Trắng", 0xFFFFFF},
+};
+const NSInteger HTFrameCount = sizeof kFrames / sizeof *kFrames;
+
+NSString *HTFrameName(NSInteger frame) { return kFrames[frame].name; }
+
+NSInteger HTFrame(void) {
+    NSInteger f = [NSUserDefaults.standardUserDefaults integerForKey:kFrameKey];
+    return f >= HTCustomFrame && f < HTFrameCount ? f : HTAutoFrame;
+}
+
+void HTSetFrame(NSInteger frame) { [NSUserDefaults.standardUserDefaults setInteger:frame forKey:kFrameKey]; }
+
+void HTSetCustomFrame(UIColor *color) {
+    [NSUserDefaults.standardUserDefaults setInteger:HTRGB(color) forKey:kFrameCustomKey];
+    HTSetFrame(HTCustomFrame);
+}
+
+static uint32_t HTFrameRGB(NSInteger f) {
+    if (f == HTCustomFrame) return (uint32_t)[NSUserDefaults.standardUserDefaults integerForKey:kFrameCustomKey] & 0xFFFFFF;
+    if (f == HTAutoFrame) return HTStyle() == UIUserInterfaceStyleLight ? 0xFFFFFF : 0x292B30;
+    return kFrames[f].rgb;
+}
+
+UIColor *HTFrameColor(NSInteger frame) { return HTColor(HTFrameRGB(frame)); }
+
+UIColor *HTFrameInk(HTInk part) {
+    uint32_t c = HTFrameRGB(HTFrame());
+    BOOL dark = HTDarkRGB(c);
+    uint32_t ink = dark ? 0xF6F7F9 : 0x0B0D10, tint;
+    switch (part) {
+        case HTInkFill: return HTColor(c);
+        case HTInkPressed: return HTColor(HTMix(c, ink, 0.09));
+        case HTInkBorder: return HTColor(HTMix(c, ink, dark ? 0.1 : 0.14));
+        case HTInkPhoto: return HTColor(HTMix(c, ink, 0.12));
+        case HTInkName: return HTColor(ink);
+        case HTInkNote: return HTColor(HTMix(c, ink, 0.86));
+        case HTInkDetail: return HTColor(HTMix(c, ink, 0.68));
+        case HTInkCall: tint = dark ? 0x4FD388 : HTContrast(c, 0x23894B) >= 4 ? 0x23894B : 0x17673A; break;
+        case HTInkChat: tint = dark ? 0x6DB3FF : HTContrast(c, 0x1769D6) >= 4 ? 0x1769D6 : 0x0F55B3; break;
+    }
+    return HTColor(HTContrast(c, tint) >= 3 ? tint : ink); // màu tự chọn có thể trùng màu nút
+}
+
 void HTApplyLook(UINavigationController *nav) {
     UINavigationBarAppearance *look = [UINavigationBarAppearance new];
     [look configureWithOpaqueBackground];

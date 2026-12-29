@@ -59,7 +59,14 @@ static NSString *HTShortWhen(NSDate *date) {
     return p[0].length == 10 ? [p[0] stringByReplacingCharactersInRange:NSMakeRange(6, 2) withString:@""] : p[0];
 }
 
-/// Một khách một khung trắng: ảnh, tên, nhãn và giờ ở góc phải; bên dưới là nhu cầu, nút gọi và mở chat.
+/// Một khách một khung: ảnh, tên, nhãn và giờ ở góc phải; bên dưới là nhu cầu, nút gọi và mở chat.
+@interface HTMiniButton : UIButton
+@end
+@implementation HTMiniButton
+// Nút thấp cho gọn, vùng chạm vẫn cao 44.
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event { return CGRectContainsPoint(CGRectInset(self.bounds, -1, -6), p); }
+@end
+
 @interface HTCustomerCell : UITableViewCell
 @property (nonatomic, copy) void (^onChat)(void);
 - (void)show:(HTCustomer *)c date:(NSDate *)date;
@@ -75,11 +82,11 @@ static NSString *HTShortWhen(NSDate *date) {
 }
 
 - (UIButton *)icon:(SEL)action {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    UIButton *b = [HTMiniButton buttonWithType:UIButtonTypeSystem];
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     NSLayoutConstraint *w = [b.widthAnchor constraintEqualToConstant:40];
     w.priority = 999; // nhường khi nút bị ẩn
-    [NSLayoutConstraint activateConstraints:@[w, [b.heightAnchor constraintEqualToConstant:40]]];
+    [NSLayoutConstraint activateConstraints:@[w, [b.heightAnchor constraintEqualToConstant:32]]];
     return b;
 }
 
@@ -91,25 +98,18 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     if ((self = [super initWithStyle:style reuseIdentifier:reuse])) {
         self.backgroundColor = UIColor.clearColor; // để lộ màu quanh khung
         self.selectionStyle = UITableViewCellSelectionStyleNone;
-        self.overrideUserInterfaceStyle = UIUserInterfaceStyleLight; // khung luôn trắng
         _card = [UIView new];
-        _card.backgroundColor = UIColor.whiteColor;
         _card.layer.cornerRadius = 14;
         _card.layer.borderWidth = 1;
-        _card.layer.borderColor = [UIColor colorWithRed:0.1 green:0.2 blue:0.35 alpha:0.14].CGColor;
         _photo = [UIImageView new];
         _photo.clipsToBounds = YES;
-        _photo.backgroundColor = HTColor(0xE8EBEF);
-        _photo.tintColor = HTColor(0x5F636B);
         _dot = [UIImageView new];
         _name = [UILabel new];
         _name.font = HTFont(16.5, UIFontWeightSemibold);
-        _name.textColor = HTColor(0x0B0D10);
         [_name setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
         [_name setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
         _corner = [UILabel new];
         _corner.font = HTFont(12, UIFontWeightRegular);
-        _corner.textColor = HTColor(0x5F636B);
         _corner.lineBreakMode = NSLineBreakByTruncatingMiddle; // nhãn dài thì vẫn giữ giờ ở cuối
         [_corner setContentHuggingPriority:UILayoutPriorityDefaultHigh forAxis:UILayoutConstraintAxisHorizontal];
         for (UILayoutConstraintAxis axis = 0; axis <= 1; axis++) {
@@ -147,8 +147,8 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
             [_card.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-4],
             [_card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:10],
             [_card.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-10],
-            [row.topAnchor constraintEqualToAnchor:_card.topAnchor constant:9],
-            [row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-7],
+            [row.topAnchor constraintEqualToAnchor:_card.topAnchor constant:8],
+            [row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-6],
             [row.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
             [row.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-4],
         ]];
@@ -158,7 +158,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
 
 - (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated {
     [super setHighlighted:highlighted animated:animated];
-    _card.backgroundColor = highlighted ? HTColor(0xEAEDF2) : UIColor.whiteColor;
+    _card.backgroundColor = HTFrameInk(highlighted ? HTInkPressed : HTInkFill);
 }
 
 - (void)call { HTCall(_number); }
@@ -166,6 +166,11 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
 - (void)chat { if (self.onChat) self.onChat(); }
 
 - (void)show:(HTCustomer *)c date:(NSDate *)date {
+    _card.backgroundColor = HTFrameInk(HTInkFill);
+    _card.layer.borderColor = HTFrameInk(HTInkBorder).CGColor;
+    _photo.backgroundColor = HTFrameInk(HTInkPhoto);
+    _name.textColor = HTFrameInk(HTInkName);
+    _corner.textColor = _photo.tintColor = HTFrameInk(HTInkDetail);
     HTLabel *label = [HTStore.shared labelWithID:c.labelID];
     _dot.image = [[UIImage systemImageNamed:@"circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:7]]
         imageWithTintColor:HTColor(label.rgb) renderingMode:UIImageRenderingModeAlwaysOriginal];
@@ -177,17 +182,17 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     NSString *note = [[c.note stringByTrimmingCharactersInSet:space] stringByReplacingOccurrencesOfString:@"\n" withString:@" · "];
     NSString *other = c.address.length ? [c.address stringByReplacingOccurrencesOfString:@"\n" withString:@", "] : c.name.length ? c.phone : @"";
     _note.text = note.length ? note : other.length ? other : @"Chưa ghi nhu cầu";
-    _note.textColor = HTColor(note.length ? 0x34383F : 0x6A6F78);
+    _note.textColor = HTFrameInk(note.length ? HTInkNote : HTInkDetail);
 
     BOOL linked = c.threadKey.length || c.threadTitle.length;
     UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
     [_chat setImage:[UIImage systemImageNamed:linked ? @"message" : @"link" withConfiguration:size] forState:UIControlStateNormal];
-    _chat.tintColor = HTColor(linked ? 0x1769D6 : 0x6A6F78);
+    _chat.tintColor = HTFrameInk(linked ? HTInkChat : HTInkDetail);
     _chat.accessibilityLabel = linked ? @"Mở chat" : @"Gắn chat";
     _chat.hidden = !self.onChat;
     _number = c.phone;
     [_phone setImage:[UIImage systemImageNamed:@"phone" withConfiguration:size] forState:UIControlStateNormal];
-    _phone.tintColor = HTColor(0x23894B);
+    _phone.tintColor = HTFrameInk(HTInkCall);
     _phone.hidden = !c.phone.length || !self.onChat;
     _phone.accessibilityLabel = [@"Gọi " stringByAppendingString:c.phone];
 
@@ -262,8 +267,8 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     UIButton *_when;      // số khách và khoảng thời gian đang lọc
     HTPeriod _period;
     BOOL _byEdit;         // lọc theo ngày sửa thay vì ngày lưu
-    BOOL _pickingGap;
-    UIView *_top, *_topMore, *_edge;
+    NSInteger _picking;   // bảng màu đang mở cho: 0 phần trên, 1 nền quanh khung, 2 khung khách
+    UIView *_top, *_topMore, *_edge; // _edge nằm trong khung cắt để hai góc bo liền với nền bên dưới
     UISwitch *_dark;
     UIButton *_palette;
     NSArray<UIView *> *_dim; // các view dùng màu chữ phụ
@@ -332,11 +337,15 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     _topMore = [[UIView alloc] initWithFrame:CGRectMake(0, -1000, 320, 1000)];
     _topMore.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [box addSubview:_topMore];
-    _edge = [[UIView alloc] initWithFrame:CGRectMake(0, HTChipBarHeight + 44, 320, 14)];
+    UIView *clip = [[UIView alloc] initWithFrame:CGRectMake(0, HTChipBarHeight + 44, 320, 14)];
+    clip.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    clip.clipsToBounds = YES;
+    _edge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 60)];
     _edge.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     _edge.layer.cornerRadius = 14;
     _edge.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-    [box addSubview:_edge];
+    [clip addSubview:_edge];
+    [box addSubview:clip];
     _chips.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [box addSubview:_chips];
     _when = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -484,8 +493,35 @@ static NSString *HTPeriodDetail(HTPeriod p) {
                                    identifier:nil handler:^(__kindof UIAction *x) { [weakSelf pickGap]; }];
     own.state = HTGap() == HTCustomGap ? UIMenuElementStateOn : UIMenuElementStateOff;
     [gaps addObject:own];
-    UIMenu *around = [UIMenu menuWithTitle:@"Nền quanh khung khách" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:gaps];
-    _palette.menu = [UIMenu menuWithTitle:@"" children:@[around, top]];
+    UIMenu *around = [UIMenu menuWithTitle:@"Nền quanh khung" image:HTSwatch([HTGapColor(HTGap()) resolvedColorWithTraitCollection:traits]) identifier:nil options:0 children:gaps];
+
+    NSMutableArray *frames = [NSMutableArray array];
+    for (NSInteger i = 0; i < HTFrameCount; i++) {
+        UIAction *a = [UIAction actionWithTitle:HTFrameName(i) image:i == HTAutoFrame ? [UIImage systemImageNamed:@"circle.lefthalf.filled"] : HTSwatch(HTFrameColor(i))
+                                     identifier:nil handler:^(__kindof UIAction *x) {
+            HTSetFrame(i);
+            [weakSelf applyTone];
+            [weakSelf rebuildPalette];
+        }];
+        a.state = i == HTFrame() ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [frames addObject:a];
+    }
+    UIAction *any = [UIAction actionWithTitle:@"Bảng màu đầy đủ…" image:HTFrame() == HTCustomFrame ? HTSwatch(HTFrameColor(HTCustomFrame)) : [UIImage systemImageNamed:@"eyedropper"]
+                                   identifier:nil handler:^(__kindof UIAction *x) { [weakSelf pickFrame]; }];
+    any.state = HTFrame() == HTCustomFrame ? UIMenuElementStateOn : UIMenuElementStateOff;
+    [frames addObject:any];
+    UIMenu *card = [UIMenu menuWithTitle:@"Màu khung khách" image:HTSwatch(HTFrameColor(HTFrame())) identifier:nil options:0 children:frames];
+    _palette.menu = [UIMenu menuWithTitle:@"" children:@[card, around, top]];
+}
+
+- (void)pickFrame {
+    UIColorPickerViewController *p = [UIColorPickerViewController new];
+    p.title = @"Màu khung khách";
+    p.supportsAlpha = NO;
+    p.selectedColor = HTFrameColor(HTFrame());
+    p.delegate = self;
+    _picking = 2;
+    [self presentViewController:p animated:YES completion:nil];
 }
 
 - (void)pickGap {
@@ -494,14 +530,14 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     p.supportsAlpha = NO;
     p.selectedColor = [HTGapColor(HTGap()) resolvedColorWithTraitCollection:self.traitCollection];
     p.delegate = self;
-    _pickingGap = YES;
+    _picking = 1;
     [self presentViewController:p animated:YES completion:nil];
 }
 
 - (void)pickColor {
     UIColorPickerViewController *p = [UIColorPickerViewController new];
     p.title = @"Màu nền";
-    _pickingGap = NO;
+    _picking = 0;
     p.supportsAlpha = NO;
     p.selectedColor = HTTone() == HTCustomTone ? HTCustomColor() : [HTBackground(NO) resolvedColorWithTraitCollection:self.traitCollection];
     p.delegate = self;
@@ -510,8 +546,9 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 
 /// Đổi màu ngay khi đang kéo chọn, và chuyển sáng/tối theo màu để chữ luôn đọc được.
 - (void)colorPickerViewController:(UIColorPickerViewController *)picker didSelectColor:(UIColor *)color continuously:(BOOL)continuously {
-    if (_pickingGap) {
-        HTSetCustomGap(color);
+    if (_picking) {
+        if (_picking == 1) HTSetCustomGap(color);
+        else HTSetCustomFrame(color);
         [self applyTone];
         return;
     }
@@ -634,6 +671,10 @@ static NSString *HTPeriodDetail(HTPeriod p) {
         NSString *hay = HTFold([@[c.name, c.phone, c.address, c.note, c.threadTitle] componentsJoinedByString:@"\n"]);
         return [hay containsString:query];
     }]];
+    // Xếp theo đúng ngày hiện ở góc khung, mới nhất lên đầu.
+    _shown = [_shown sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(HTCustomer *a, HTCustomer *b) {
+        return [[self dateOf:b] compare:[self dateOf:a]];
+    }];
     [self rebuildWhen];
     _remind.hidden = self.onPick || ![HTStore.shared backupIsDue:_all];
     _empty.text = _all.count ? _period != HTPeriodAll ? @"Không có khách nào khớp.\nThử đổi khoảng thời gian về Mọi lúc." : @"Không có khách nào khớp" : @"Chưa có khách nào.\nBấm + để thêm khách đầu tiên.";

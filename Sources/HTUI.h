@@ -63,7 +63,20 @@ UIColor *HTBackground(BOOL grouped);
 /// Nền của khối nằm trên nền grouped.
 UIColor *HTCard(void);
 
-/// Màu quanh các khung trong danh sách khách; các khung luôn trắng.
+/// Màu khung của từng khách trong danh sách.
+extern const NSInteger HTFrameCount;
+extern const NSInteger HTAutoFrame;   // theo công tắc: tối thì Tối dịu, sáng thì Trắng
+extern const NSInteger HTCustomFrame;
+NSString *HTFrameName(NSInteger frame);
+NSInteger HTFrame(void);
+void HTSetFrame(NSInteger frame);
+void HTSetCustomFrame(UIColor *color);
+UIColor *HTFrameColor(NSInteger frame);
+/// Các màu còn lại suy từ màu khung để luôn đọc được.
+typedef NS_ENUM(NSInteger, HTInk) { HTInkFill, HTInkPressed, HTInkBorder, HTInkPhoto, HTInkName, HTInkNote, HTInkDetail, HTInkCall, HTInkChat };
+UIColor *HTFrameInk(HTInk part);
+
+/// Màu quanh các khung trong danh sách khách.
 extern const NSInteger HTGapCount;
 extern const NSInteger HTCustomGap;
 NSString *HTGapName(NSInteger gap);
