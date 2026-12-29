@@ -17,3 +17,8 @@ Không hook Zalo. Cấu trúc trong `HTThread.m` và cách mở chat trong `HTOp
 là phần duy nhất phụ thuộc Zalo. Nếu bản Zalo mới làm hỏng: danh sách khách → **⋯ → Copy thông tin chẩn đoán**.
 
 Build: `./build.sh` (Linux, cần `clang`, `lld`, `dpkg-deb`, `git`). Đổi `Version` trong `control` rồi push lên `main` là có Release mới.
+
+## File sao lưu ở đâu
+
+Mặc định lưu vào `/var/jb/var/mobile/Documents/HTPN-SaoLuu`, xem bằng Filza. Xóa app không mất, nhưng **gỡ jailbreak hoặc
+restore máy thì mất**, nên thỉnh thoảng hãy gửi thêm một bản lên iCloud hay máy khác. Máy không cho ghi vào đó thì tweak hỏi chỗ lưu.

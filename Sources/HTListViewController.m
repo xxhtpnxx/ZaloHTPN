@@ -341,8 +341,8 @@ static NSString *HTWhen(NSDate *date) {
     UIAction *backup = [UIAction actionWithTitle:@"Sao lưu" image:[UIImage systemImageNamed:@"externaldrive.badge.plus"]
                                       identifier:nil handler:^(__kindof UIAction *a) { [weakSelf backup]; }];
     backup.subtitle = last ? [@"Lần cuối: " stringByAppendingString:HTWhen(last)] : @"Chưa sao lưu lần nào";
-    UIAction *restore = [UIAction actionWithTitle:@"Khôi phục từ file" image:[UIImage systemImageNamed:@"arrow.counterclockwise"]
-                                       identifier:nil handler:^(__kindof UIAction *a) { [weakSelf pickBackup]; }];
+    UIAction *restore = [UIAction actionWithTitle:@"Khôi phục" image:[UIImage systemImageNamed:@"arrow.counterclockwise"]
+                                       identifier:nil handler:^(__kindof UIAction *a) { [weakSelf chooseBackup]; }];
     UIAction *csv = [UIAction actionWithTitle:@"Xuất CSV (Excel)" image:[UIImage systemImageNamed:@"square.and.arrow.up"]
                                    identifier:nil handler:^(__kindof UIAction *a) { [weakSelf exportCSV]; }];
     UIAction *lock = [UIAction actionWithTitle:@"Khóa bằng Face ID" image:[UIImage systemImageNamed:@"faceid"]
@@ -432,19 +432,76 @@ static NSString *HTWhen(NSDate *date) {
     [HTStore.shared makeBackup:^(NSURL *file, NSError *error) {
         finish(^{
             if (!file) { HTShowError(self, @"Không sao lưu được", error); return; }
-            UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[file] applicationActivities:nil];
-            share.popoverPresentationController.barButtonItem = self->_moreItem;
-            share.completionWithItemsHandler = ^(UIActivityType type, BOOL done, NSArray *items, NSError *e) {
-                if (done) {
-                    [HTStore.shared markBackedUp:started];
-                    [self rebuildMenu];
-                    [self refresh];
-                }
-                if (done || !type) [NSFileManager.defaultManager removeItemAtURL:file error:nil];
-            };
-            [self presentViewController:share animated:YES completion:nil];
+            NSURL *saved = [HTStore.shared keepInFilza:file];
+            if (!saved) { // máy không cho ghi ra ngoài: để người dùng tự chọn chỗ lưu
+                [self shareBackup:file started:started temporary:YES];
+                return;
+            }
+            [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+            [HTStore.shared markBackedUp:started];
+            [self rebuildMenu];
+            [self refresh];
+            [self showSaved:saved];
         });
     }];
+}
+
+- (void)showSaved:(NSURL *)file {
+    NSNumber *size = [NSFileManager.defaultManager attributesOfItemAtPath:file.path error:nil][NSFileSize];
+    NSString *msg = [NSString stringWithFormat:@"%@ (%@)\n\nThư mục: %@", file.lastPathComponent,
+                     [NSByteCountFormatter stringFromByteCount:size.longLongValue countStyle:NSByteCountFormatterCountStyleFile],
+                     file.URLByDeletingLastPathComponent.path];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Đã sao lưu" message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"Mở trong Filza" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        NSString *path = [file.path stringByAddingPercentEncodingWithAllowedCharacters:NSCharacterSet.URLPathAllowedCharacterSet];
+        [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"filza://view" stringByAppendingString:path]] options:@{} completionHandler:^(BOOL ok) {
+            if (!ok) HTShowError(self, @"Không mở được Filza. File vẫn đã lưu ở thư mục trên.", nil);
+        }];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Gửi thêm nơi khác" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        [self shareBackup:file started:nil temporary:NO];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Xong" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+/// temporary: file tạm, xóa sau khi gửi. started: ghi nhận đã sao lưu nếu người dùng thật sự lưu.
+- (void)shareBackup:(NSURL *)file started:(NSDate *)started temporary:(BOOL)temporary {
+    UIActivityViewController *share = [[UIActivityViewController alloc] initWithActivityItems:@[file] applicationActivities:nil];
+    share.popoverPresentationController.barButtonItem = _moreItem;
+    share.completionWithItemsHandler = ^(UIActivityType type, BOOL done, NSArray *items, NSError *e) {
+        if (done && started) {
+            [HTStore.shared markBackedUp:started];
+            [self rebuildMenu];
+            [self refresh];
+        }
+        if (temporary && (done || !type)) [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+    };
+    [self presentViewController:share animated:YES completion:nil];
+}
+
+/// Có bản lưu sẵn trong máy thì cho chọn ngay, khỏi đi tìm file.
+- (void)chooseBackup {
+    NSArray<NSURL *> *saved = [HTStore.shared savedBackups];
+    if (!saved.count) { [self pickBackup]; return; }
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Khôi phục từ bản nào?" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSURL *file in [saved subarrayWithRange:NSMakeRange(0, MIN(saved.count, 5u))]) {
+        NSDictionary *info = [NSFileManager.defaultManager attributesOfItemAtPath:file.path error:nil];
+        NSString *title = [NSString stringWithFormat:@"%@ · %@", HTWhen(info[NSFileModificationDate] ?: [NSDate date]),
+                           [NSByteCountFormatter stringFromByteCount:[info[NSFileSize] longLongValue] countStyle:NSByteCountFormatterCountStyleFile]];
+        [a addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            // Làm việc trên bản sao, để bản đã lưu luôn nguyên vẹn.
+            NSURL *copy = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:file.lastPathComponent];
+            NSError *error = nil;
+            [NSFileManager.defaultManager removeItemAtURL:copy error:nil];
+            if ([NSFileManager.defaultManager copyItemAtURL:file toURL:copy error:&error]) [self useBackup:copy];
+            else HTShowError(self, @"Không đọc được file", error);
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"Chọn file khác…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { [self pickBackup]; }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.barButtonItem = _moreItem;
+    [self presentViewController:a animated:YES completion:nil];
 }
 
 - (void)pickBackup {
@@ -455,8 +512,10 @@ static NSString *HTWhen(NSDate *date) {
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    NSURL *file = urls.firstObject;
-    if (!file) return;
+    if (urls.firstObject) [self useBackup:urls.firstObject];
+}
+
+- (void)useBackup:(NSURL *)file {
     void (^finish)(void (^)(void)) = [self busy:@"Đang kiểm tra file…"];
     [HTStore.shared inspectBackup:file done:^(HTBackupInfo *info, NSError *error) {
         finish(^{

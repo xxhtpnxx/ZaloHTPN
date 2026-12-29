@@ -162,6 +162,32 @@ static sqlite3 *HTOpenBackup(NSURL *file, NSError **error) {
     return error;
 }
 
+// Jailbreak rootless (Dopamine) mở quyền ghi vào /var/jb/var/mobile cho app có nạp tweak; /var/mobile thật thì không.
++ (NSURL *)filzaFolder { return [NSURL fileURLWithPath:@"/var/jb/var/mobile/Documents/HTPN-SaoLuu" isDirectory:YES]; }
+
+- (NSURL *)keepInFilza:(NSURL *)file {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSURL *to = [HTStore.filzaFolder URLByAppendingPathComponent:file.lastPathComponent];
+    if (![fm createDirectoryAtURL:HTStore.filzaFolder withIntermediateDirectories:YES attributes:nil error:nil]) return nil;
+    if (![fm copyItemAtURL:file toURL:to error:nil]) {
+        [fm removeItemAtURL:to error:nil]; // chép dở vì hết dung lượng
+        return nil;
+    }
+    // So cỡ file để chắc đã chép đủ trước khi báo thành công.
+    NSNumber *a = [fm attributesOfItemAtPath:file.path error:nil][NSFileSize], *b = [fm attributesOfItemAtPath:to.path error:nil][NSFileSize];
+    return a && [a isEqual:b] ? to : nil;
+}
+
+- (NSArray<NSURL *> *)savedBackups {
+    NSArray<NSURL *> *all = [NSFileManager.defaultManager contentsOfDirectoryAtURL:HTStore.filzaFolder includingPropertiesForKeys:nil
+                                                                           options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    NSMutableArray *mine = [NSMutableArray array];
+    for (NSURL *u in all) if ([u.pathExtension isEqualToString:@"zalohtpn"]) [mine addObject:u];
+    // Tên file có ngày giờ nên xếp theo tên cũng là xếp theo thời gian.
+    [mine sortUsingComparator:^NSComparisonResult(NSURL *a, NSURL *b) { return [b.lastPathComponent compare:a.lastPathComponent]; }];
+    return mine;
+}
+
 - (void)markBackedUp:(NSDate *)date { [NSUserDefaults.standardUserDefaults setObject:date forKey:kLastKey]; }
 
 - (NSDate *)lastBackup {

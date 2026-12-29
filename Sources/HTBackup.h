@@ -18,6 +18,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Gộp vào dữ liệu đang có, không xóa khách nào.
 - (void)restoreBackup:(NSURL *)file done:(void (^)(NSInteger added, NSInteger updated, NSError *_Nullable error))done;
 
+/// Chép file sao lưu vào thư mục xem được bằng Filza, nằm ngoài app nên xóa app không mất. nil nếu máy không cho ghi.
+- (nullable NSURL *)keepInFilza:(NSURL *)file;
+/// Các bản đã lưu trong thư mục đó, mới nhất trước.
+- (NSArray<NSURL *> *)savedBackups;
 - (void)markBackedUp:(NSDate *)date;
 - (nullable NSDate *)lastBackup;
 /// Có thay đổi chưa sao lưu, và đã quá 7 ngày hoặc chưa từng sao lưu.
