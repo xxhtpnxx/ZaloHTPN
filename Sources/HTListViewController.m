@@ -60,6 +60,11 @@ static NSString *HTShortWhen(NSDate *date) {
     return p[0].length == 10 ? [p[0] stringByReplacingCharactersInRange:NSMakeRange(6, 2) withString:@""] : p[0];
 }
 
+/// Thẻ sửa gần nhất trong hai thẻ đã gộp: nhãn lấy theo thẻ này nên hai app hiện như nhau.
+static HTCustomer *HTNewer(HTCustomer *c) {
+    return c.twin && [c.twin.updatedAt compare:c.updatedAt] == NSOrderedDescending ? c.twin : c;
+}
+
 /// Một khách một khung: ảnh, tên, nhãn và giờ ở góc phải; bên dưới là nhu cầu, nút gọi và mở chat.
 @interface HTMiniButton : UIButton
 @end
@@ -71,6 +76,7 @@ static NSString *HTShortWhen(NSDate *date) {
 @interface HTCustomerCell : UITableViewCell
 @property (nonatomic, copy) void (^onChat)(void);
 @property (nonatomic, copy) void (^onLabel)(int64_t labelID);
+@property (nonatomic, copy) void (^onTwin)(void); // chat bên app kia của khách đã gộp
 /// Danh sách gộp: ghi rõ khách bên nào, ghi chú nằm riêng một hàng.
 @property (nonatomic, readonly) BOOL tagged;
 - (void)show:(HTCustomer *)c date:(NSDate *)date;
@@ -80,7 +86,7 @@ static NSString *HTShortWhen(NSDate *date) {
     UIView *_card;
     UIImageView *_photo, *_dot;
     UILabel *_name, *_note, *_corner;
-    UIButton *_chat, *_phone, *_pick;
+    UIButton *_chat, *_phone, *_pick, *_other;
     UILabel *_tag, *_letter;
     CGFloat _size; // cạnh ảnh đại diện
     NSString *_number;
@@ -201,12 +207,15 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _tag.clipsToBounds = YES;
     _tag.layer.cornerRadius = 10.5;
     _tag.layer.borderWidth = 2; // viền cùng màu khung để tách khỏi ảnh
-    for (UIView *v in @[_photo, top, _note, _tag, _phone, _chat]) {
+    _other = [self icon:@selector(otherChat)];
+    UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_phone, _chat, _other]];
+    buttons.spacing = 7;
+    for (UIView *v in @[_photo, top, _note, _tag, buttons]) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [_card addSubview:v];
     }
     // Lúc bảng đang đo chiều cao, khung có thể tạm thấp hơn nội dung; để mép dưới nhường thay vì phá các mép khác.
-    NSLayoutConstraint *bottom = [_chat.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-8];
+    NSLayoutConstraint *bottom = [buttons.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-8];
     bottom.priority = 999;
     [NSLayoutConstraint activateConstraints:@[
         [_photo.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
@@ -218,10 +227,9 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         [_note.topAnchor constraintEqualToAnchor:top.bottomAnchor],
         [_note.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
         [_note.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
-        [_chat.topAnchor constraintEqualToAnchor:_note.bottomAnchor constant:6],
-        [_chat.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
-        [_phone.centerYAnchor constraintEqualToAnchor:_chat.centerYAnchor],
-        [_phone.trailingAnchor constraintEqualToAnchor:_chat.leadingAnchor constant:-7],
+        [buttons.topAnchor constraintEqualToAnchor:_note.bottomAnchor constant:6],
+        [buttons.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
+        [buttons.heightAnchor constraintEqualToConstant:32],
         [_tag.centerXAnchor constraintEqualToAnchor:_photo.centerXAnchor],
         [_tag.centerYAnchor constraintEqualToAnchor:_photo.bottomAnchor constant:-3],
         [_tag.widthAnchor constraintEqualToConstant:48],
@@ -240,13 +248,17 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
 
 - (void)chat { if (self.onChat) self.onChat(); }
 
+- (void)otherChat { if (self.onTwin) self.onTwin(); }
+
 - (void)show:(HTCustomer *)c date:(NSDate *)date {
     _card.backgroundColor = HTFrameInk(HTInkFill);
     _card.layer.borderColor = HTFrameInk(HTInkBorder).CGColor;
     _photo.backgroundColor = HTFrameInk(HTInkPhoto);
     _name.textColor = HTFrameInk(HTInkName);
     _corner.textColor = _photo.tintColor = HTFrameInk(HTInkDetail);
-    HTLabel *label = c.foreignLabel ?: [HTStore.shared labelWithID:c.labelID];
+    HTCustomer *newer = HTNewer(c), *twin = c.twin;
+    HTLabel *label = newer.foreignLabel ?: [HTStore.shared labelWithID:newer.labelID];
+    int64_t current = newer.foreignLabel ? newer.labelID : label.rowID;
     _dot.image = [[UIImage systemImageNamed:@"circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:7]]
         imageWithTintColor:HTColor(label.rgb) renderingMode:UIImageRenderingModeAlwaysOriginal];
     // Đặt kèm phông và màu trong chữ để không bị kiểu chữ chung của app chủ đè lên.
@@ -263,7 +275,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         for (HTLabel *l in HTStore.shared.labels) {
             int64_t rowID = l.rowID;
             UIAction *a = [UIAction actionWithTitle:l.name image:HTDot(l.rgb) identifier:nil handler:^(__kindof UIAction *x) { onLabel(rowID); }];
-            a.state = rowID == label.rowID ? UIMenuElementStateOn : UIMenuElementStateOff;
+            a.state = rowID == current ? UIMenuElementStateOn : UIMenuElementStateOff;
             [items addObject:a];
         }
         _pick.menu = [UIMenu menuWithTitle:@"Chuyển sang nhãn" children:items];
@@ -272,6 +284,10 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     // Nhu cầu trong ghi chú; chưa ghi thì hiện địa chỉ, rồi tới SĐT.
     NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     NSString *note = [[c.note stringByTrimmingCharactersInSet:space] stringByReplacingOccurrencesOfString:@"\n" withString:@" · "];
+    // Khách đã gộp: ghép ghi chú của hai thẻ nếu khác nhau.
+    NSString *more = [[twin.note ?: @"" stringByTrimmingCharactersInSet:space] stringByReplacingOccurrencesOfString:@"\n" withString:@" · "];
+    if (more.length && !note.length) note = more;
+    else if (more.length && ![HTFold(note) containsString:HTFold(more)]) note = [NSString stringWithFormat:@"%@ · %@", note, more];
     NSString *other = c.address.length ? [c.address stringByReplacingOccurrencesOfString:@"\n" withString:@", "] : c.name.length ? c.phone : @"";
     _note.text = note.length ? note : other.length ? other : @"Chưa ghi nhu cầu";
     _note.textColor = HTFrameInk(note.length ? HTInkNote : HTInkDetail);
@@ -284,11 +300,12 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _phone.backgroundColor = HTFrameInk(HTInkCallFill);
     _chat.accessibilityLabel = linked ? @"Mở chat" : @"Gắn chat";
     _chat.hidden = !self.onChat;
-    _number = c.phone;
+    NSString *number = c.phone.length ? c.phone : twin.phone ?: @"";
+    _number = number;
     [_phone setImage:[UIImage systemImageNamed:@"phone" withConfiguration:size] forState:UIControlStateNormal];
     _phone.tintColor = HTFrameInk(HTInkCall);
-    _phone.hidden = !c.phone.length || !self.onChat;
-    _phone.accessibilityLabel = [@"Gọi " stringByAppendingString:c.phone];
+    _phone.hidden = !number.length || !self.onChat;
+    _phone.accessibilityLabel = [@"Gọi " stringByAppendingString:number];
 
     if (_tagged) {
         BOOL zalo = HTIsZalo != (c.foreignLabel != nil);
@@ -300,12 +317,23 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         _phone.tintColor = UIColor.whiteColor;
         if (linked) { _chat.backgroundColor = brand; _chat.tintColor = UIColor.whiteColor; }
         if (c.foreignLabel && !linked) _chat.hidden = YES;
-        _name.accessibilityLabel = [NSString stringWithFormat:@"%@, khách %@", _name.text, zalo ? @"Zalo" : @"Messenger"];
+        _name.accessibilityLabel = [NSString stringWithFormat:@"%@, khách %@", _name.text, twin ? @"cả Messenger và Zalo" : zalo ? @"Zalo" : @"Messenger"];
+        _other.hidden = !twin.threadTitle.length;
+        if (twin) {
+            _tag.text = @"Cả hai";
+            _tag.backgroundColor = HTColor(0x3E4654);
+            [_other setImage:[UIImage systemImageNamed:@"message" withConfiguration:size] forState:UIControlStateNormal];
+            _other.backgroundColor = HTColor(zalo ? 0x7A35E0 : 0x0B63E5);
+            _other.tintColor = UIColor.whiteColor;
+            _other.accessibilityLabel = [@"Mở chat " stringByAppendingString:HTOtherApp];
+            _chat.accessibilityLabel = [@"Mở chat " stringByAppendingString:HTIsZalo ? @"Zalo" : @"Messenger"];
+        }
     } else _name.accessibilityLabel = nil;
 
     // Ưu tiên ảnh đại diện (tròn); chưa có thì dùng ảnh đầu tiên trong thẻ (bo góc).
-    _file = c.avatar.length ? c.avatar : c.photos.firstObject;
-    _photo.layer.cornerRadius = c.avatar.length || !_file ? _size / 2 : 9;
+    NSString *avatar = c.avatar.length ? c.avatar : twin.avatar ?: @"";
+    _file = avatar.length ? avatar : c.photos.firstObject;
+    _photo.layer.cornerRadius = avatar.length || !_file ? _size / 2 : 9;
     _photo.image = nil;
     // Trong lúc chờ ảnh, hoặc chưa có ảnh: chữ cái đầu của tên trên nền màu, mỗi tên một màu cố định.
     static const uint32_t shades[] = {0x3F6E9E, 0x8A5A9C, 0x2F7D6B, 0xA5593B, 0x5B6B2F, 0x9A4560};
@@ -377,6 +405,8 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     NSArray<HTCustomer *> *_all;
     NSArray<HTCustomer *> *_mine; // chỉ của app này
     BOOL _merged;                 // đang gộp với app kia
+    NSArray<NSArray<HTCustomer *> *> *_asks; // các cặp trùng SĐT chờ hỏi
+    UIButton *_dup;
     UISegmentedControl *_source;  // Cả hai, Mess, Zalo
     NSArray<HTCustomer *> *_shown;
     int64_t _filter; // -1 = tất cả
@@ -513,6 +543,10 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     [box addSubview:_bar];
     _source = [[UISegmentedControl alloc] initWithItems:@[@"Cả hai", @"Mess", @"Zalo"]];
     _source.selectedSegmentIndex = 0;
+    _dup = [UIButton buttonWithType:UIButtonTypeSystem];
+    _dup.hidden = YES;
+    [_dup addTarget:self action:@selector(askNext) forControlEvents:UIControlEventTouchUpInside];
+    [box addSubview:_dup];
     _source.hidden = YES;
     NSDictionary *font = @{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightMedium]};
     [_source setTitleTextAttributes:font forState:UIControlStateNormal];
@@ -530,7 +564,9 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 - (void)layoutHeader {
     CGFloat w = self.tableView.bounds.size.width, grid = _chips.gridHeight;
     if (!_bar || w < 100) return;
-    CGFloat first = _merged ? 46 : 0, height = first + grid + 38 + 12 + 8;
+    CGFloat first = _merged ? 46 : 0, extra = _asks.count ? 46 : 0, height = first + grid + 38 + extra + 12 + 8;
+    _dup.hidden = !_asks.count;
+    _dup.frame = CGRectMake(10, first + grid + 46, w - 20, 38);
     _source.hidden = !_merged;
     _source.frame = CGRectMake(10, 2, w - 20, 36);
     BOOL changed = fabs(_top.frame.size.height - height) > 0.5 || fabs(_top.frame.size.width - w) > 0.5;
@@ -604,7 +640,10 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     [self refresh];
 }
 
-- (NSDate *)dateOf:(HTCustomer *)c { return _byEdit ? c.updatedAt : c.createdAt; }
+- (NSDate *)dateOf:(HTCustomer *)c {
+    if (_byEdit) return HTNewer(c).updatedAt;
+    return c.twin ? [c.createdAt earlierDate:c.twin.createdAt] : c.createdAt; // đã gộp: lần đầu được lưu
+}
 
 - (void)rebuildPalette {
     __weak typeof(self) weakSelf = self;
@@ -823,7 +862,24 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     else HTShowError(self, @"Không đọc được danh sách khách", error);
     NSArray *other = self.onPick ? nil : HTShareOther();
     _merged = other != nil;
-    _all = other.count ? [_mine ?: @[] arrayByAddingObjectsFromArray:other] : _mine;
+    _asks = other ? HTSharePairs(_mine ?: @[], other) : nil;
+    // Khách đã gộp chỉ hiện một thẻ, thẻ của app này.
+    NSMutableArray *rest = [NSMutableArray arrayWithArray:other ?: @[]];
+    for (HTCustomer *c in _mine) if (c.twin) [rest removeObjectIdenticalTo:c.twin];
+    _all = rest.count ? [_mine ?: @[] arrayByAddingObjectsFromArray:rest] : _mine;
+    if (_asks.count) {
+        UIButtonConfiguration *cfg = UIButtonConfiguration.filledButtonConfiguration;
+        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%lu cặp trùng SĐT, chạm để xem", (unsigned long)_asks.count]
+                                                              attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]}];
+        cfg.image = [UIImage systemImageNamed:@"person.2.fill"];
+        cfg.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:13];
+        cfg.imagePadding = 7;
+        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+        cfg.background.cornerRadius = 8;
+        cfg.baseBackgroundColor = HTColor(0xA85800);
+        cfg.baseForegroundColor = UIColor.whiteColor;
+        _dup.configuration = cfg;
+    }
     HTShareExport();
     [self refresh];
 }
@@ -835,20 +891,21 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     if (_period != HTPeriodAll) HTPeriodRange(_period, &from, &to);
     NSMutableDictionary<NSNumber *, NSNumber *> *counts = [NSMutableDictionary dictionary]; // -1 = đang theo
     NSInteger source = _merged ? _source.selectedSegmentIndex : 0;
-    __block struct { NSInteger n[2]; } apps = {{0, 0}};
+    __block struct { NSInteger n[2], both; } apps = {{0, 0}, 0};
     // Đang theo: bỏ khách đã chốt. Khi tìm kiếm hoặc chọn khách để gắn chat thì vẫn hiện đủ.
     BOOL everyone = query.length || self.onPick;
     _shown = [_all filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(HTCustomer *c, NSDictionary *b) {
         NSDate *date = [self dateOf:c];
         if ([date compare:from] == NSOrderedAscending || [date compare:to] != NSOrderedAscending) return NO;
-        BOOL hidden = HTLabelHidden(c.labelID), zalo = HTIsZalo != (c.foreignLabel != nil);
-        if (!hidden) apps.n[zalo]++;
-        if (source && zalo != (source == 2)) return NO;
-        counts[@(c.labelID)] = @(counts[@(c.labelID)].integerValue + 1);
+        int64_t label = HTNewer(c).labelID;
+        BOOL both = c.twin != nil, hidden = HTLabelHidden(label), zalo = HTIsZalo != (c.foreignLabel != nil);
+        if (!hidden) { apps.n[zalo]++; if (both) { apps.n[!zalo]++; apps.both++; } }
+        if (source && !both && zalo != (source == 2)) return NO;
+        counts[@(label)] = @(counts[@(label)].integerValue + 1);
         if (!hidden) counts[@(-1)] = @(counts[@(-1)].integerValue + 1);
-        if (filter >= 0 ? c.labelID != filter : hidden && !everyone) return NO;
+        if (filter >= 0 ? label != filter : hidden && !everyone) return NO;
         if (!query.length) return YES;
-        NSString *hay = HTFold([@[c.name, c.phone, c.address, c.note, c.threadTitle] componentsJoinedByString:@"\n"]);
+        NSString *hay = HTFold([@[c.name, c.phone, c.address, c.note, c.threadTitle, c.twin.name ?: @"", c.twin.phone ?: @"", c.twin.address ?: @"", c.twin.note ?: @""] componentsJoinedByString:@"\n"]);
         return [hay containsString:query];
     }]];
     // Xếp theo đúng ngày hiện ở góc khung, mới nhất lên đầu.
@@ -858,7 +915,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     [self rebuildWhen];
     _chips.counts = counts;
     if (_merged) {
-        [_source setTitle:[NSString stringWithFormat:@"Cả hai  %ld", (long)(apps.n[0] + apps.n[1])] forSegmentAtIndex:0];
+        [_source setTitle:[NSString stringWithFormat:@"Cả hai  %ld", (long)(apps.n[0] + apps.n[1] - apps.both)] forSegmentAtIndex:0];
         [_source setTitle:[NSString stringWithFormat:@"Mess  %ld", (long)apps.n[0]] forSegmentAtIndex:1];
         [_source setTitle:[NSString stringWithFormat:@"Zalo  %ld", (long)apps.n[1]] forSegmentAtIndex:2];
     }
@@ -1047,6 +1104,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     HTCustomer *c = _shown[indexPath.row];
     __weak typeof(self) weakSelf = self;
     cell.onChat = self.onPick ? nil : ^{ [weakSelf chatFor:c]; };
+    cell.onTwin = c.twin && !self.onPick ? ^{ HTShareOpen(c.twin, NO, weakSelf); } : nil;
     cell.onLabel = self.onPick || c.foreignLabel ? nil : ^(int64_t labelID) { [weakSelf move:c to:labelID]; };
     [cell show:c date:[self dateOf:c]];
     return cell;
@@ -1056,7 +1114,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 - (void)move:(HTCustomer *)c to:(int64_t)labelID {
     int64_t old = c.labelID;
     NSDate *edited = c.updatedAt;
-    if (labelID == old) return;
+    if (labelID == HTNewer(c).labelID) return;
     if (![HTStore.shared setLabel:labelID updated:[NSDate date] for:c]) { HTShowError(self, @"Không đổi được nhãn", nil); return; }
     [self refresh];
     __weak typeof(self) weakSelf = self;
@@ -1065,6 +1123,64 @@ static NSString *HTPeriodDetail(HTPeriod p) {
         [HTStore.shared setLabel:old updated:edited for:c];
         [weakSelf reload];
     });
+}
+
+static NSString *HTBrief(HTCustomer *c) {
+    NSString *note = [c.note stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    if (note.length > 70) note = [[note substringWithRange:[note rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 70)]] stringByAppendingString:@"…"];
+    NSString *name = c.name.length ? c.name : c.phone;
+    return note.length ? [NSString stringWithFormat:@"%@: %@", name, note] : name;
+}
+
+/// Hỏi từng cặp trùng SĐT. Có thể là hai người khác nhau dùng chung một số, nên không bao giờ tự gộp.
+- (void)askNext {
+    if (!_asks.count || self.presentedViewController) return;
+    HTCustomer *a = _asks[0][0], *b = _asks[0][1];
+    HTCustomer *m = HTIsZalo ? b : a, *z = HTIsZalo ? a : b;
+    NSString *detail = [NSString stringWithFormat:@"Mess · %@\nZalo · %@\nCùng số %@", HTBrief(m), HTBrief(z), a.phone];
+    HTSheet *sheet = [[HTSheet alloc] initWithName:@"Hai thẻ này là một người?" detail:detail];
+    NSString *face = a.avatar.length ? a.avatar : b.avatar;
+    __weak HTSheet *weakSheet = sheet;
+    if (face.length) HTPhotoLoad(face, 260, ^(UIImage *image) { if (image) weakSheet.avatar = image; });
+    void (^answer)(BOOL) = ^(BOOL same) {
+        if (!HTShareSetSame(a, b, same)) { HTShowError(self, @"Không ghi được vào thư mục chung", nil); return; }
+        [self reload];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [self askNext]; });
+    };
+    sheet.primary = @[
+        [HTSheetItem title:@"Gộp lại" symbol:@"person.2.fill" rgb:0x1769D6 action:^{ answer(YES); }],
+        [HTSheetItem title:@"Khác người" symbol:@"xmark" rgb:0x5F626B action:^{ answer(NO); }],
+    ];
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+/// Khách đã gộp: chọn mở thẻ bên nào, hoặc tách ra.
+- (void)peekBoth:(HTCustomer *)c {
+    HTCustomer *t = c.twin;
+    NSMutableArray *lines = [NSMutableArray arrayWithObject:@"Khách ở cả Mess và Zalo"];
+    NSString *phone = c.phone.length ? c.phone : t.phone;
+    if (phone.length) [lines addObject:phone];
+    [lines addObject:[NSString stringWithFormat:@"%@ · %@", HTIsZalo ? @"Zalo" : @"Mess", HTBrief(c)]];
+    [lines addObject:[NSString stringWithFormat:@"%@ · %@", HTIsZalo ? @"Mess" : @"Zalo", HTBrief(t)]];
+    HTSheet *sheet = [[HTSheet alloc] initWithName:c.name.length ? c.name : c.phone detail:[lines componentsJoinedByString:@"\n"]];
+    NSString *face = c.avatar.length ? c.avatar : t.avatar;
+    __weak HTSheet *weakSheet = sheet;
+    if (face.length) HTPhotoLoad(face, 260, ^(UIImage *image) { if (image) weakSheet.avatar = image; });
+    sheet.primary = @[
+        [HTSheetItem title:HTIsZalo ? @"Thẻ Zalo" : @"Thẻ Mess" symbol:@"person.text.rectangle" rgb:HTIsZalo ? 0x0B63E5 : 0x7A35E0 action:^{
+            [self.navigationController pushViewController:[[HTEditViewController alloc] initWithCustomer:c] animated:YES];
+        }],
+        [HTSheetItem title:HTIsZalo ? @"Thẻ Mess" : @"Thẻ Zalo" symbol:@"person.text.rectangle" rgb:HTIsZalo ? 0x7A35E0 : 0x0B63E5 action:^{ HTShareOpen(t, YES, self); }],
+    ];
+    NSMutableArray *small = [NSMutableArray array];
+    if (phone.length) [small addObject:[HTSheetItem title:@"Gọi" symbol:@"phone.fill" rgb:0x23794A action:^{ HTCall(phone); }]];
+    [small addObject:[HTSheetItem title:@"Tách hai thẻ" symbol:@"arrow.triangle.branch" rgb:0x6B6775 action:^{
+        if (!HTShareSetSame(c, t, NO)) { HTShowError(self, @"Không ghi được vào thư mục chung", nil); return; }
+        [self reload];
+        HTNotice(self.navigationController.view, @"Đã tách thành hai thẻ", ^{ HTShareSetSame(c, t, YES); [self reload]; });
+    }]];
+    sheet.small = small;
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 /// Khách của app kia: xem nhanh; sửa thì chuyển sang app đó.
@@ -1109,6 +1225,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     HTCustomer *c = _shown[indexPath.row];
     if (self.onPick) { self.onPick(c); return; }
     if (c.foreignLabel) { [self peek:c]; return; }
+    if (c.twin) { [self peekBoth:c]; return; }
     [self.navigationController pushViewController:[[HTEditViewController alloc] initWithCustomer:c] animated:YES];
 }
 

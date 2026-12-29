@@ -15,6 +15,7 @@ BOOL HTJustLaunched(void) { return CFAbsoluteTimeGetCurrent() - gStart < 8; }
 static NSURL *HTFolder(void) {
     return [NSURL fileURLWithPath:@"/var/jb/var/mobile/Documents/HTPN-Chung" isDirectory:YES]; // cạnh thư mục sao lưu
 }
+static NSURL *HTPairFile(void) { return [HTFolder() URLByAppendingPathComponent:@"cap.json"]; }
 static NSURL *HTListFile(NSString *app) { return [HTFolder() URLByAppendingPathComponent:[app stringByAppendingString:@".json"]]; }
 static NSURL *HTFaces(NSString *app) { return [HTFolder() URLByAppendingPathComponent:[app stringByAppendingString:@"-anh"] isDirectory:YES]; }
 static NSURL *HTRequestFile(NSString *app) { return [HTFolder() URLByAppendingPathComponent:[@"mo-" stringByAppendingString:app]]; }
@@ -45,6 +46,8 @@ void HTSetSharing(BOOL on) {
     dispatch_async(HTShareQueue(), ^{
         [NSFileManager.defaultManager removeItemAtURL:HTListFile(kMe) error:nil];
         [NSFileManager.defaultManager removeItemAtURL:HTFaces(kMe) error:nil];
+        // Cả hai app cùng tắt thì xóa luôn danh sách cặp đã gộp, vì trong đó có SĐT.
+        if (![NSFileManager.defaultManager fileExistsAtPath:HTListFile(kOther).path]) [NSFileManager.defaultManager removeItemAtURL:HTPairFile() error:nil];
     });
 }
 
@@ -152,6 +155,64 @@ NSArray<HTCustomer *> *HTShareOther(void) {
         [out addObject:c];
     }
     return out;
+}
+
+#pragma mark - Gộp khách trùng
+
+static NSDictionary *HTDecisions(void) {
+    NSData *data = [NSData dataWithContentsOfURL:HTPairFile()];
+    NSDictionary *d = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    return [d isKindOfClass:NSDictionary.class] ? d : @{};
+}
+
+/// Khóa viết theo thứ tự Mess rồi Zalo để hai app hiểu như nhau.
+static NSString *HTPairKey(HTCustomer *mine, HTCustomer *other) {
+    HTCustomer *m = HTIsZalo ? other : mine, *z = HTIsZalo ? mine : other;
+    return [NSString stringWithFormat:@"m%lld-z%lld", m.rowID, z.rowID];
+}
+
+static NSString *HTCommonPhone(HTCustomer *a, HTCustomer *b) {
+    NSArray *theirs = HTFindPhones(b.phone);
+    for (NSString *n in HTFindPhones(a.phone)) if ([theirs containsObject:n]) return n;
+    return nil;
+}
+
+NSArray<NSArray<HTCustomer *> *> *HTSharePairs(NSArray<HTCustomer *> *mine, NSArray<HTCustomer *> *other) {
+    NSDictionary *known = HTDecisions();
+    NSMutableSet<NSNumber *> *used = [NSMutableSet set];
+    for (HTCustomer *a in mine) {
+        a.twin = nil;
+        for (HTCustomer *b in other) {
+            NSDictionary *k = known[HTPairKey(a, b)];
+            if (![k isKindOfClass:NSDictionary.class] || HTNumberIn(k, @"same") != 1 || [used containsObject:@(b.rowID)]) continue;
+            // Khôi phục dữ liệu có thể làm mã khách đổi chủ: số dùng lúc gộp phải còn ở ít nhất một thẻ.
+            NSString *phone = HTText(k, @"phone");
+            if (![HTFindPhones(a.phone) containsObject:phone] && ![HTFindPhones(b.phone) containsObject:phone]) continue;
+            a.twin = b;
+            [used addObject:@(b.rowID)];
+            break;
+        }
+    }
+    NSMutableArray *ask = [NSMutableArray array];
+    for (HTCustomer *a in mine) {
+        if (a.twin || !a.phone.length) continue;
+        for (HTCustomer *b in other) {
+            if ([used containsObject:@(b.rowID)]) continue;
+            NSString *phone = HTCommonPhone(a, b);
+            NSDictionary *k = known[HTPairKey(a, b)];
+            BOOL answered = [k isKindOfClass:NSDictionary.class] && [HTText(k, @"phone") isEqualToString:phone ?: @""];
+            if (phone && !answered) [ask addObject:@[a, b]];
+        }
+    }
+    return ask;
+}
+
+BOOL HTShareSetSame(HTCustomer *mine, HTCustomer *other, BOOL same) {
+    NSMutableDictionary *d = [HTDecisions() mutableCopy];
+    NSString *key = HTPairKey(mine, other);
+    NSString *phone = HTCommonPhone(mine, other) ?: ([d[key] isKindOfClass:NSDictionary.class] ? HTText(d[key], @"phone") : @"");
+    d[key] = @{@"same": @(same ? 1 : 0), @"phone": phone};
+    return HTWrite([NSJSONSerialization dataWithJSONObject:d options:0 error:nil], HTPairFile());
 }
 
 #pragma mark - Chuyển app

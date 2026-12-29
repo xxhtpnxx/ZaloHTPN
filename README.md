@@ -59,3 +59,6 @@ Danh sách "Không phải khách" chỉ nằm trong máy, không đi kèm file s
 Mỗi app giữ dữ liệu riêng và chép một bản danh sách (tên, SĐT, địa chỉ, ghi chú, nhãn, ảnh đại diện nhỏ) ra `/var/jb/var/mobile/Documents/HTPN-Chung`
 để app kia hiện chung. Bản chép **không có mật khẩu**, app khác có quyền jailbreak cũng đọc được; tắt ở **⋯ → Xem chung với Messenger** thì bản chép bị xóa.
 Khách của app kia chỉ xem, gọi và mở chat; muốn sửa thì chọn "Sửa bên…" để chuyển sang app đó.
+
+**Khách trùng SĐT** ở hai app: đầu danh sách hiện nút nhắc, đồng ý thì hai thẻ hiện thành một, có nút chat riêng cho từng app. Dữ liệu trong hai thẻ
+không đổi, tách ra lúc nào cũng được. Nhãn hiện theo thẻ được sửa gần nhất.

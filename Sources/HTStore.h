@@ -27,6 +27,8 @@ static const int64_t HTDefaultLabelID = 0;
 @property (nonatomic, strong) NSDate *updatedAt;
 /// Khách của app kia, chỉ để xem: nhãn đi kèm. nil nếu là khách của app này.
 @property (nonatomic, strong, nullable) HTLabel *foreignLabel;
+/// Thẻ của cùng người này bên app kia, sau khi người dùng đồng ý gộp. Chỉ có ở khách của app này.
+@property (nonatomic, strong, nullable) HTCustomer *twin;
 @end
 
 /// Chỉ dùng trên main thread.
