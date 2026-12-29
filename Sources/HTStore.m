@@ -279,6 +279,13 @@ static NSString *HTColumn(sqlite3_stmt *st, int i) {
     }
 }
 
+- (void)setPhone:(NSString *)phone for:(HTCustomer *)c {
+    if ([self open:nil] && [self run:"UPDATE customers SET phone=?1 WHERE id=?2" args:@[phone, @(c.rowID)]]) {
+        c.phone = phone;
+        _revision++;
+    }
+}
+
 - (BOOL)remove:(HTCustomer *)c error:(NSError **)error {
     if (![self open:error]) return NO;
     if (![self exec:"BEGIN IMMEDIATE"]) return [self fail:error];

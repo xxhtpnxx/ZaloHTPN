@@ -404,9 +404,22 @@ static NSString *HTShortWhen(NSDate *date) {
         [places addObject:a];
     }
     UIMenu *where = [UIMenu menuWithTitle:@"Vị trí nút mở" image:[UIImage systemImageNamed:@"hand.tap"] identifier:nil options:0 children:places];
+    UIAction *groups = [UIAction actionWithTitle:@"Ẩn nút ở nhóm chat" image:[UIImage systemImageNamed:@"person.3"]
+                                      identifier:nil handler:^(__kindof UIAction *a) {
+        HTSetHidesGroups(!HTHidesGroups());
+        [weakSelf rebuildMenu];
+    }];
+    groups.state = HTHidesGroups() ? UIMenuElementStateOn : UIMenuElementStateOff;
+    UIAction *skipped = [UIAction actionWithTitle:@"Chat không phải khách" image:[UIImage systemImageNamed:@"person.crop.circle.badge.xmark"]
+                                       identifier:nil handler:^(__kindof UIAction *a) {
+        [weakSelf.navigationController pushViewController:[HTSkippedViewController new] animated:YES];
+    }];
+    NSUInteger hiddenCount = HTSkippedChats().count;
+    if (hiddenCount) skipped.subtitle = [NSString stringWithFormat:@"%lu chat đang ẩn nút", (unsigned long)hiddenCount];
+    UIMenu *chats = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[groups, skipped]];
     UIAction *diag = [UIAction actionWithTitle:@"Copy thông tin chẩn đoán" image:[UIImage systemImageNamed:@"stethoscope"]
                                     identifier:nil handler:^(__kindof UIAction *a) { [weakSelf copyDiagnostics]; }];
-    _moreItem.menu = [UIMenu menuWithChildren:@[[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[backup, restore]], csv, lock, where, diag]];
+    _moreItem.menu = [UIMenu menuWithChildren:@[[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[backup, restore]], csv, lock, where, chats, diag]];
 }
 
 - (void)copyDiagnostics {

@@ -35,6 +35,7 @@ static NSString *HTClean(NSString *s) {
     BOOL _scanning, _quiet;
     NSString *_autoPhone; // số vừa tự điền, để ghi chú dưới ô
     BOOL _unlink;
+    BOOL _stale; // bảng cần dựng lại khi gõ xong
 }
 
 - (instancetype)initWithCustomer:(HTCustomer *)customer {
@@ -390,7 +391,20 @@ static NSString *HTClean(NSString *s) {
     [self rebuildSections];
 }
 
+/// Dựng lại bảng làm đóng bàn phím, nên khi đang gõ thì chờ gõ xong.
+- (BOOL)typing {
+    return _name.isFirstResponder || _phone.isFirstResponder || _address.isFirstResponder || _note.isFirstResponder;
+}
+
+- (void)endedEditing {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_stale && ![self typing]) [self rebuildSections];
+    });
+}
+
 - (void)rebuildSections {
+    _stale = self.isViewLoaded && [self typing];
+    if (_stale) return;
     _sections = [self buildSections];
     if (self.isViewLoaded) [self.tableView reloadData];
 }
@@ -559,6 +573,9 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
     [super viewDidLoad];
     self.tableView.backgroundColor = HTBackground(YES);
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
+    NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+    [nc addObserver:self selector:@selector(endedEditing) name:UITextFieldTextDidEndEditingNotification object:nil];
+    [nc addObserver:self selector:@selector(endedEditing) name:UITextViewTextDidEndEditingNotification object:nil];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Hủy" style:UIBarButtonItemStylePlain
                                                                             target:self action:@selector(cancel)];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Lưu" style:UIBarButtonItemStyleDone
@@ -569,6 +586,17 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
     [super viewWillAppear:animated];
     // Không cho vuốt đóng khi đang sửa, tránh mất nội dung chưa lưu.
     self.navigationController.modalInPresentation = YES;
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (!self.startsWithNote) return;
+    self.startsWithNote = NO;
+    NSUInteger section = [_sections indexOfObjectIdenticalTo:_noteRows];
+    if (section == NSNotFound) return;
+    [self.tableView scrollToRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:section] atScrollPosition:UITableViewScrollPositionMiddle animated:NO];
+    [self.tableView layoutIfNeeded];
+    [_note becomeFirstResponder];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -701,6 +729,7 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     UITableViewCell *cell = _sections[indexPath.section][indexPath.row];
+    [self.view endEditing:YES];
     if ([_phoneCells containsObject:cell]) {
         [self useFound:_found[[_phoneCells indexOfObject:cell]]];
     } else if (cell == _scanCell) {

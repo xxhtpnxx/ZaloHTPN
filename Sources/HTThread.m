@@ -174,14 +174,17 @@ static void HTFetchAvatar(NSString *link, void (^block)(UIImage *)) {
         if (t.isGroup) for (NSString *f in @[@"_groupEntity", @"_groupInfo", @"_groupInfoEntity", @"_profileEntity"]) if ((group = HTField(vc, f))) break;
         NSString *link = HTString(t.isGroup ? group : profile, @[@"_avatarurlfull", @"avatarurl", @"_avatarurl", @"_avatar", @"avatar"]);
         if (link && HTMatch(link, @"^https?://")) {
-            t->_avatarLink = link;
-            HTFetchAvatar(link, nil); // tải sẵn để lúc bấm nút là có
+            t->_avatarLink = link; // chỉ tải khi bấm nút
         }
     }
     return t.key.length || t.title.length ? t : nil;
 }
 
-- (void)loadAvatarInScene:(UIWindowScene *)scene { self.avatar = _avatarLink ? [HTAvatars() objectForKey:_avatarLink] : nil; }
+- (void)loadAvatarInScene:(UIWindowScene *)scene {
+    if (!_avatarLink) { self.avatar = nil; return; }
+    HTFetchAvatar(_avatarLink, nil); // chưa có thì bắt đầu tải
+    self.avatar = [HTAvatars() objectForKey:_avatarLink];
+}
 
 - (void)whenAvatarReady:(void (^)(UIImage *))block { if (_avatarLink) HTFetchAvatar(_avatarLink, block); }
 

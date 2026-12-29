@@ -46,7 +46,11 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     NSString *_buttonState;
     HTFixedButton *_fixed;
     HTButtonPlace _shownPlace;
-    NSString *_doneKey; // chat đã có thẻ kèm SĐT, khỏi quét
+    NSString *_chatState;  // chat đang mở và phiên bản dữ liệu lúc tra thẻ gần nhất
+    HTCustomer *_match;    // thẻ của chat đang mở
+    BOOL _muted;           // nhóm hoặc chat không phải khách: ẩn nút
+    UIView *_toast;
+    void (^_undo)(void);
     BOOL _inChat, _dragging;
     NSUInteger _tick;
     BOOL _authenticating;
@@ -112,8 +116,8 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     UIWindow *w = self.view.window;
     _shownPlace = HTPlace(w);
     BOOL fixed = _shownPlace != HTButtonFloating;
-    _fixed.hidden = !fixed;
-    _button.hidden = fixed;
+    _fixed.hidden = !fixed || _muted;
+    _button.hidden = fixed || _muted;
     if (fixed) [_fixed place:_shownPlace in:self.view insets:w.safeAreaInsets];
 }
 
@@ -231,17 +235,32 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     }
 
     NSString *title = thread.title.length ? thread.title : @"Đoạn chat này";
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:@"Chat này chưa gắn với khách nào."
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:@"Chat này chưa có thẻ khách."
                                                        preferredStyle:UIAlertControllerStyleActionSheet];
-    [a addAction:[UIAlertAction actionWithTitle:@"Tạo thẻ khách mới" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
-        HTCustomer *c = [HTCustomer new];
-        HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:c];
-        card.thread = thread;
-        card.chatAvatar = thread.avatar;
-        card.phoneSource = thread;
-        [card fillName:thread.title];
-        [self showCard:card];
-    }]];
+    if (!keyTaken) {
+        [a addAction:[UIAlertAction actionWithTitle:@"Lưu nhanh" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            [self quickSave:thread];
+        }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"Lưu và ghi nhu cầu" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            HTCustomer *c = [self store:thread];
+            if (!c) return;
+            HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:c];
+            card.chatAvatar = thread.avatar;
+            card.phoneSource = thread;
+            card.startsWithNote = YES;
+            [self showCard:card];
+        }]];
+    } else {
+        // Mã chat đang gắn với một thẻ tên khác: để người dùng tự kiểm tra rồi mới lưu.
+        [a addAction:[UIAlertAction actionWithTitle:@"Tạo thẻ khách mới" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:[HTCustomer new]];
+            card.thread = thread;
+            card.chatAvatar = thread.avatar;
+            card.phoneSource = thread;
+            [card fillName:thread.title];
+            [self showCard:card];
+        }]];
+    }
     NSArray<HTCustomer *> *possible = HTPossibleMatches(thread, all);
     for (HTCustomer *c in [possible subarrayWithRange:NSMakeRange(0, MIN(possible.count, 3u))]) {
         NSString *who = [NSString stringWithFormat:@"Có phải %@%@?", c.name.length ? c.name : c.phone,
@@ -250,6 +269,11 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
             [self attach:c to:thread];
         }]];
     }
+    if (!keyTaken && thread.key.length) [a addAction:[UIAlertAction actionWithTitle:@"Không phải khách" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        HTSetSkipped(thread.key, title);
+        [self refreshButton];
+        [self toast:@"Đã ẩn nút ở chat này" undo:^{ HTSetSkipped(thread.key, nil); }];
+    }]];
     if (all.count) [a addAction:[UIAlertAction actionWithTitle:@"Gắn với khách đã có" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
         [self pickCustomerFor:thread];
     }]];
@@ -259,6 +283,132 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
     a.popoverPresentationController.sourceView = _button;
     [self presentViewController:a animated:YES completion:nil];
+}
+
+#pragma mark - Lưu nhanh
+
+/// SĐT của khách khi chắc chắn chỉ có một số, nếu không thì "".
+static NSString *HTSurePhone(HTThread *t) {
+    NSMutableArray<NSString *> *found = [NSMutableArray array];
+    for (HTFoundPhone *p in [HTPhoneScan phonesIn:t]) {
+        if (p.sender == HTSenderProfile) return p.number;
+        if (p.sender == HTSenderCustomer) [found addObject:p.number];
+    }
+    return found.count == 1 ? found[0] : @"";
+}
+
+/// Tạo thẻ từ những gì đã có sẵn: tên, ảnh đại diện, SĐT đang thấy. nil nếu lỗi.
+- (HTCustomer *)store:(HTThread *)t {
+    HTCustomer *c = [HTCustomer new];
+    c.name = t.title.length ? t.title : @"Khách chưa rõ tên";
+    c.phone = HTSurePhone(t);
+    c.threadKey = t.key;
+    c.threadLink = t.link;
+    c.threadTitle = t.title;
+    c.avatar = (t.avatar ? HTPhotoImport(t.avatar, nil) : nil) ?: @"";
+    NSError *error;
+    if ([HTStore.shared save:c error:&error]) return c;
+    HTShowError(self, @"Không lưu được", error);
+    return nil;
+}
+
+/// Bản mới nhất của thẻ, nil nếu đã bị xóa hoặc hoàn tác.
+static HTCustomer *HTCurrent(int64_t rowID) {
+    for (HTCustomer *c in [HTStore.shared allCustomers:nil]) if (c.rowID == rowID) return c;
+    return nil;
+}
+
+- (void)quickSave:(HTThread *)t {
+    HTCustomer *saved = [self store:t];
+    if (!saved) return;
+    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+    int64_t rowID = saved.rowID;
+    __weak typeof(self) weakSelf = self;
+    void (^undo)(void) = ^{
+        HTCustomer *c = HTCurrent(rowID);
+        NSError *error;
+        if (c && ![HTStore.shared remove:c error:&error]) HTShowError(weakSelf, @"Không hoàn tác được", error);
+    };
+    NSString *done = [@"Đã lưu " stringByAppendingString:saved.name];
+    [self refreshButton];
+    if (!saved.avatar.length) [t whenAvatarReady:^(UIImage *image) { // ảnh tải xong sau khi lưu
+        HTCustomer *c = HTCurrent(rowID);
+        NSString *file = c && !c.avatar.length ? HTPhotoImport(image, nil) : nil;
+        if (file) [HTStore.shared setAvatar:file for:c];
+    }];
+    if (saved.phone.length) {
+        [self toast:[NSString stringWithFormat:@"%@\n%@", done, saved.phone] undo:undo];
+        return;
+    }
+    [self toast:[done stringByAppendingString:@"\nĐang tìm SĐT…"] undo:undo];
+    UIView *mine = _toast;
+    [HTPhoneScan scanHistory:t done:^{
+        typeof(self) me = weakSelf;
+        HTCustomer *c = HTCurrent(rowID);
+        // Đã hoàn tác, đã có số, hoặc đang mở thẻ để sửa thì thôi; thẻ tự tìm số của nó.
+        if (!me || !c || c.phone.length || me.presentedViewController) return;
+        NSString *phone = HTSurePhone(t);
+        if (phone.length) [HTStore.shared setPhone:phone for:c];
+        [me refreshButton];
+        if (me->_toast == mine) [me toast:[NSString stringWithFormat:@"%@\n%@", done, phone.length ? phone : @"Chưa thấy SĐT trong tin nhắn"] undo:undo];
+    }];
+}
+
+/// Dòng báo ngắn dưới thanh tiêu đề, kèm nút Hoàn tác, tự tắt sau 6 giây.
+- (void)toast:(NSString *)text undo:(void (^)(void))undo {
+    [self hideToast];
+    _undo = [undo copy];
+    UIVisualEffectView *box = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    box.clipsToBounds = YES;
+    box.layer.cornerRadius = 14;
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.numberOfLines = 3;
+    label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:@"Hoàn tác" forState:UIControlStateNormal];
+    button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [button addTarget:self action:@selector(tapUndo) forControlEvents:UIControlEventTouchUpInside];
+    [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[label, button]];
+    row.spacing = 12;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.translatesAutoresizingMaskIntoConstraints = box.translatesAutoresizingMaskIntoConstraints = NO;
+    [box.contentView addSubview:row];
+    [self.view addSubview:box];
+    UIView *in = box.contentView;
+    [NSLayoutConstraint activateConstraints:@[
+        [box.topAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.topAnchor constant:56],
+        [box.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:16],
+        [box.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-16],
+        [row.topAnchor constraintEqualToAnchor:in.topAnchor constant:6],
+        [row.bottomAnchor constraintEqualToAnchor:in.bottomAnchor constant:-6],
+        [row.leadingAnchor constraintEqualToAnchor:in.leadingAnchor constant:14],
+        [row.trailingAnchor constraintEqualToAnchor:in.trailingAnchor constant:-14],
+        [button.heightAnchor constraintEqualToConstant:44],
+    ]];
+    _toast = box;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        typeof(self) me = weakSelf;
+        if (me && me->_toast == box) [me hideToast];
+    });
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, text);
+}
+
+- (void)hideToast {
+    UIView *old = _toast;
+    _toast = nil;
+    _undo = nil;
+    [UIView animateWithDuration:0.2 animations:^{ old.alpha = 0; } completion:^(BOOL ok) { [old removeFromSuperview]; }];
+}
+
+- (void)tapUndo {
+    void (^undo)(void) = _undo;
+    [self hideToast];
+    if (undo) undo();
+    [self refreshButton];
 }
 
 - (void)attach:(HTCustomer *)customer to:(HTThread *)thread {
@@ -286,7 +436,7 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     [self present:@[list]];
 }
 
-/// Nút đổi sang màu nhãn khi chat đang mở đã có thẻ.
+/// Chat đã có thẻ: nút theo màu nhãn. Chưa có thẻ: nút mờ. Nhóm hoặc không phải khách: ẩn nút.
 - (void)refreshButton {
     if (self.presentedViewController || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     // Chế độ nguồn điện thấp: 2 giây kiểm tra một lần thay vì nửa giây.
@@ -295,22 +445,35 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     HTThread *t = [HTThread currentInScene:self.view.window.windowScene];
     [self setInChat:t != nil];
     if (_shownPlace != HTPlace(self.view.window)) [self chooseButton]; // vừa đổi trong cài đặt
-    BOOL done = t.key.length && [t.key isEqualToString:_doneKey];
-    if (_tick % 2 == 0 && !done) [HTPhoneScan scanIfChanged:t scene:self.view.window.windowScene]; // cộng dồn khi người dùng cuộn chat
-    BOOL phone = ({ HTSender f = [HTPhoneScan phonesIn:t].firstObject.sender; f == HTSenderCustomer || f == HTSenderProfile; });
-    NSString *state = [NSString stringWithFormat:@"%d|%lu|%@|%@|%@", phone, (unsigned long)HTStore.shared.revision, t.key ?: @"-", t.title ?: @"-", t.link ?: @"-"];
+    NSString *chat = [NSString stringWithFormat:@"%lu|%d|%@|%@|%@", (unsigned long)HTStore.shared.revision, HTIsSkipped(t), t.key ?: @"-", t.title ?: @"-", t.link ?: @"-"];
+    BOOL changed = ![chat isEqualToString:_chatState];
+    if (changed) {
+        _chatState = chat;
+        _match = t ? HTExactMatch(t, [HTStore.shared allCustomers:nil] ?: @[]) : nil;
+        if (_match && t.title.length && ![t.title isEqualToString:_match.threadTitle]) [HTStore.shared setThreadTitle:t.title for:_match];
+        BOOL muted = !_match && HTIsSkipped(t);
+        if (muted != _muted) { _muted = muted; [self chooseButton]; }
+    }
+    HTCustomer *c = _match;
+    // Chỉ đọc tin nhắn của khách đã có thẻ mà thẻ chưa có SĐT. Chat khác thì không đọc gì cho tới khi bấm nút.
+    BOOL phone = NO;
+    if (c && !c.phone.length) {
+        if (changed) [HTPhoneScan scanHistory:t done:nil];
+        if (_tick % 2 == 0) [HTPhoneScan scanIfChanged:t scene:self.view.window.windowScene];
+        phone = ({ HTSender f = [HTPhoneScan phonesIn:t].firstObject.sender; f == HTSenderCustomer || f == HTSenderProfile; });
+    }
+    NSString *state = [NSString stringWithFormat:@"%d|%@", phone, chat];
     if ([state isEqualToString:_buttonState]) return;
     _buttonState = state;
-    HTCustomer *c = t ? HTExactMatch(t, [HTStore.shared allCustomers:nil] ?: @[]) : nil;
-    _doneKey = c.phone.length ? t.key : nil;
-    if (t && !_doneKey) [HTPhoneScan scanHistory:t done:nil]; // xong thì lần kiểm tra kế sẽ đổi biểu tượng nút
-    if (c && t.title.length && ![t.title isEqualToString:c.threadTitle]) [HTStore.shared setThreadTitle:t.title for:c];
     UIButtonConfiguration *cfg = _button.configuration;
     // Khách vừa cho số mà thẻ chưa có số: đổi biểu tượng để nhắc.
     BOOL remind = phone && !c.phone.length;
     cfg.image = [UIImage systemImageNamed:remind ? @"phone.fill.badge.plus" : c ? @"person.crop.circle.badge.checkmark" : t ? @"person.crop.circle.badge.plus" : @"person.text.rectangle"];
-    cfg.baseBackgroundColor = c ? HTColor([HTStore.shared labelWithID:c.labelID].rgb) : UIColor.systemBlueColor;
+    BOOL dim = t && !c;
+    cfg.baseBackgroundColor = c ? HTColor([HTStore.shared labelWithID:c.labelID].rgb) : dim ? UIColor.systemGrayColor : UIColor.systemBlueColor;
     _button.configuration = cfg;
+    _button.alpha = dim ? 0.5 : 0.95;
+    _fixed.dimmed = dim;
     [_fixed showImage:cfg.image color:remind ? UIColor.systemGreenColor : cfg.baseBackgroundColor];
     _button.accessibilityLabel = remind ? @"Đã thấy số điện thoại khách gửi, mở thẻ" : c ? @"Mở thẻ khách của chat này" : t ? @"Thêm khách từ chat này" : @"Khách hàng";
     _fixed.accessibilityLabel = _button.accessibilityLabel;
@@ -322,6 +485,7 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
 }
 
 - (void)present:(NSArray<UIViewController *> *)stack {
+    [self hideToast];
     HTNavigationController *nav = [HTNavigationController new];
     nav.viewControllers = stack;
     __weak typeof(self) weakSelf = self;

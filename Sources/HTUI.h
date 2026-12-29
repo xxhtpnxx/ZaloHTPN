@@ -23,6 +23,21 @@ void HTSetPlace(HTButtonPlace place);
 /// Máy này có Dynamic Island không.
 BOOL HTHasIsland(UIWindow *_Nullable window);
 void HTCall(NSString *phone);
+
+#pragma mark - Chat không phải khách
+
+/// Chat đã đánh dấu "Không phải khách": mã chat → tên lúc đánh dấu.
+NSDictionary<NSString *, NSString *> *HTSkippedChats(void);
+/// title nil: bỏ đánh dấu.
+void HTSetSkipped(NSString *key, NSString *_Nullable title);
+/// Ẩn nút ở nhóm chat chưa có thẻ, mặc định bật.
+BOOL HTHidesGroups(void);
+void HTSetHidesGroups(BOOL hides);
+/// Có nên ẩn nút ở chat chưa có thẻ này không.
+BOOL HTIsSkipped(HTThread *thread);
+
+@interface HTSkippedViewController : UITableViewController
+@end
 /// "Hôm nay 08:12", "Hôm qua 21:40", "25/12 14:05".
 NSString *HTWhen(NSDate *date);
 
@@ -121,6 +136,8 @@ NSString *HTOpenChatLog(void);
 /// Ảnh đại diện lấy từ chat đang mở; dùng luôn nếu thẻ chưa có, nếu không thì chờ người dùng chọn.
 @property (nonatomic, strong, nullable) UIImage *chatAvatar;
 - (void)fillName:(NSString *)name;
+/// Mở thẻ là đặt con trỏ vào ô ghi chú.
+@property (nonatomic) BOOL startsWithNote;
 /// Điền các ô còn trống từ nội dung tin nhắn.
 - (void)fillFromMessage:(NSString *)text;
 @end

@@ -37,3 +37,11 @@ Chọn ở danh sách khách → **⋯ → Vị trí nút mở**:
 - **Nút nổi kéo tự do**
 
 Chạm để mở thẻ của chat đang xem, nhấn giữ (hai kiểu đầu) để vào thẳng danh sách khách.
+
+## Chỉ để ý tới khách
+
+- **Chat đã có thẻ**: nút sáng theo màu nhãn. Thẻ chưa có SĐT thì tweak đọc tin để nhắc khi khách gửi số.
+- **Chat chưa lưu**: nút mờ, tweak không đọc tin. Bấm nút để **Lưu nhanh**, **Lưu và ghi nhu cầu**, hoặc chọn **Không phải khách**.
+- **Nhóm chat và chat không phải khách**: ẩn nút. Đổi lại ở danh sách khách → **⋯** (hai mục "Ẩn nút ở nhóm chat" và "Chat không phải khách").
+
+Danh sách "Không phải khách" chỉ nằm trong máy, không đi kèm file sao lưu.

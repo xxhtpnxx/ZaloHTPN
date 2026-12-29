@@ -109,7 +109,12 @@ BOOL HTHasIsland(UIWindow *window) {
 
 - (void)setHighlighted:(BOOL)highlighted {
     [super setHighlighted:highlighted];
-    self.alpha = highlighted ? 0.5 : 1;
+    self.alpha = highlighted == _dimmed ? 1 : 0.5; // nút mờ thì sáng lên khi chạm
+}
+
+- (void)setDimmed:(BOOL)dimmed {
+    _dimmed = dimmed;
+    self.alpha = dimmed ? 0.5 : 1;
 }
 
 @end
