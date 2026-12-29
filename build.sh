@@ -21,8 +21,8 @@ clang -target arm64-apple-ios15.0 -isysroot "$SDK" -fobjc-arc -Os "-DHT_VERSION=
   -fuse-ld=lld -dynamiclib \
   -install_name "/var/jb/Library/MobileSubstrate/DynamicLibraries/$NAME.dylib" \
   -Wl,-adhoc_codesign \
-  -framework Foundation -framework UIKit \
-  -framework CoreGraphics \
+  -framework Foundation -framework UIKit -framework CoreGraphics -framework QuartzCore \
+  -framework LocalAuthentication -framework PhotosUI -framework Photos -framework UniformTypeIdentifiers -framework ImageIO -lsqlite3 \
   -o "build/$NAME.dylib" Sources/*.m
 
 ROOT=build/root

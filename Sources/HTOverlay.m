@@ -1,0 +1,429 @@
+#import "HTUI.h"
+#import "HTParser.h"
+#import "HTPhoneScan.h"
+#import <LocalAuthentication/LocalAuthentication.h>
+
+static const CGFloat kSize = 32;
+// Vị trí kéo tay, nhớ riêng cho hộp thư và cho màn hình chat (tỉ lệ 0…1 của vùng cho phép).
+static NSString *const kInboxKey = @"ZaloHTPN.posInbox";
+static NSString *const kChatKey = @"ZaloHTPN.posChat";
+
+/// Nút nhỏ nhưng vùng chạm vẫn đủ 44 điểm.
+@interface HTFloatButton : UIButton
+@end
+@implementation HTFloatButton
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event { return CGRectContainsPoint(CGRectInset(self.bounds, -6, -6), point); }
+@end
+
+@interface HTNavigationController : UINavigationController
+@property (nonatomic, copy) void (^onClose)(void);
+@end
+
+@implementation HTNavigationController
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    // Zalo có thể đặt màu chung cho mọi thanh tiêu đề; đặt lại để chữ và nút luôn đọc được.
+    UINavigationBarAppearance *look = [UINavigationBarAppearance new];
+    [look configureWithDefaultBackground];
+    look.titleTextAttributes = @{NSForegroundColorAttributeName: UIColor.labelColor};
+    self.navigationBar.standardAppearance = self.navigationBar.compactAppearance = self.navigationBar.scrollEdgeAppearance = look;
+    self.navigationBar.tintColor = UIColor.systemBlueColor;
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    if (self.beingDismissed && self.onClose) self.onClose();
+}
+@end
+
+@interface HTRootViewController : UIViewController
+- (void)refreshButton;
+- (void)enteredBackground;
+- (void)enteringForeground;
+- (void)becameActive;
+@end
+
+@implementation HTRootViewController {
+    UIButton *_button;
+    UIView *_cover;
+    __weak UIWindow *_previousKey;
+    NSString *_buttonState;
+    BOOL _inChat, _dragging;
+    NSUInteger _tick;
+    BOOL _authenticating;
+    BOOL _needsUnlock;   // vừa rời app, phải mở khóa lại
+    BOOL _autoPrompt;    // chỉ tự hỏi Face ID một lần mỗi lần quay lại
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.clearColor;
+    _button = [HTFloatButton buttonWithType:UIButtonTypeSystem];
+    UIButtonConfiguration *cfg = UIButtonConfiguration.filledButtonConfiguration;
+    cfg.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:14 weight:UIImageSymbolWeightSemibold];
+    cfg.image = [UIImage systemImageNamed:@"person.text.rectangle"];
+    cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    cfg.contentInsets = NSDirectionalEdgeInsetsZero;
+    _button.configuration = cfg;
+    _button.layer.borderColor = UIColor.whiteColor.CGColor; // tách khỏi thanh tiêu đề xanh của Zalo
+    _button.layer.borderWidth = 1.5;
+    _button.layer.cornerRadius = kSize / 2;
+    _button.accessibilityLabel = @"Khách hàng";
+    [_button addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
+    [_button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
+    [self.view addSubview:_button];
+}
+
+/// Vùng cho phép của tâm nút.
+- (CGRect)area {
+    CGRect r = UIEdgeInsetsInsetRect(self.view.bounds, self.view.safeAreaInsets);
+    return CGRectInset(r, kSize / 2 + 4, kSize / 2 + 2);
+}
+
+- (CGPoint)home {
+    CGRect a = [self area];
+    NSString *saved = [NSUserDefaults.standardUserDefaults stringForKey:_inChat ? kChatKey : kInboxKey];
+    if (saved) {
+        CGPoint p = CGPointFromString(saved);
+        return CGPointMake(CGRectGetMinX(a) + MIN(MAX(p.x, 0), 1) * a.size.width, CGRectGetMinY(a) + MIN(MAX(p.y, 0), 1) * a.size.height);
+    }
+    CGFloat top = self.view.safeAreaInsets.top;
+    // Hộp thư: trong ô Tìm kiếm, bên trái nút quét QR. Trong chat: dưới thanh tiêu đề, sát phải, để không che tên khách.
+    return _inChat ? CGPointMake(CGRectGetMaxX(a) - 4, top + 44 + 8 + kSize / 2) : CGPointMake(self.view.bounds.size.width * 0.72, top + 20);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (_dragging) return;
+    _button.bounds = CGRectMake(0, 0, kSize, kSize);
+    _button.center = [self home];
+}
+
+- (void)setInChat:(BOOL)inChat {
+    if (inChat == _inChat) return;
+    _inChat = inChat;
+    if (!_dragging) [UIView animateWithDuration:0.2 animations:^{ self->_button.center = [self home]; }];
+}
+
+- (void)drag:(UIPanGestureRecognizer *)pan {
+    if (pan.state == UIGestureRecognizerStateBegan) _dragging = YES;
+    CGPoint t = [pan translationInView:self.view];
+    [pan setTranslation:CGPointZero inView:self.view];
+    CGRect a = [self area];
+    CGPoint c = CGPointMake(MIN(MAX(_button.center.x + t.x, CGRectGetMinX(a)), CGRectGetMaxX(a)),
+                            MIN(MAX(_button.center.y + t.y, CGRectGetMinY(a)), CGRectGetMaxY(a)));
+    _button.center = c;
+    if (pan.state != UIGestureRecognizerStateEnded && pan.state != UIGestureRecognizerStateCancelled) return;
+    _dragging = NO;
+    if (a.size.width <= 0 || a.size.height <= 0) return;
+    CGPoint ratio = CGPointMake((c.x - CGRectGetMinX(a)) / a.size.width, (c.y - CGRectGetMinY(a)) / a.size.height);
+    [NSUserDefaults.standardUserDefaults setObject:NSStringFromCGPoint(ratio) forKey:_inChat ? kChatKey : kInboxKey];
+}
+
+#pragma mark - Khóa
+
+- (void)authenticate:(void (^)(BOOL ok))done {
+    if (!HTLockEnabled()) { done(YES); return; }
+    if (_authenticating) return;
+    LAContext *ctx = [LAContext new];
+    NSError *error;
+    if (![ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&error]) {
+        // Máy không đặt mật mã thì không có gì để khóa; mọi lỗi khác thì từ chối.
+        done(error.code == LAErrorPasscodeNotSet);
+        return;
+    }
+    _authenticating = YES;
+    [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication localizedReason:@"Mở thông tin khách hàng"
+                  reply:^(BOOL ok, NSError *e) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_authenticating = NO;
+            done(ok);
+        });
+    }];
+}
+
+- (void)open {
+    if (self.presentedViewController) return;
+    HTThread *thread = [HTThread currentInScene:self.view.window.windowScene];
+    [thread loadAvatarInScene:self.view.window.windowScene]; // lấy trước khi màn hình bị Face ID che
+    [HTPhoneScan scanVisible:thread scene:self.view.window.windowScene];
+    [self authenticate:^(BOOL ok) {
+        if (ok && !self.presentedViewController) [self openThread:thread];
+    }];
+}
+
+#pragma mark - Đoạn chat → thẻ khách
+
+static BOOL HTSameTitle(NSString *a, NSString *b) { return [HTFold(a) isEqualToString:HTFold(b)]; }
+
+/// Khách gắn với đoạn chat, theo mã. Tên không cần khớp vì người dùng hay đổi biệt danh trong Zalo.
+static HTCustomer *HTExactMatch(HTThread *t, NSArray<HTCustomer *> *all) {
+    if (!t.key.length) return nil;
+    for (HTCustomer *c in all) if ([c.threadKey isEqualToString:t.key]) return c;
+    return nil;
+}
+
+/// Khách có thể là người này, cần người dùng xác nhận.
+static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer *> *all) {
+    NSMutableArray *out = [NSMutableArray array];
+    for (HTCustomer *c in all) {
+        BOOL sameKey = t.key.length && [c.threadKey isEqualToString:t.key];
+        BOOL sameName = t.title.length && (HTSameTitle(c.threadTitle, t.title) || HTSameTitle(c.name, t.title));
+        if (sameKey || sameName) [out addObject:c];
+    }
+    return out;
+}
+
+- (void)openThread:(HTThread *)thread {
+    NSArray<HTCustomer *> *all = thread ? [HTStore.shared allCustomers:nil] : nil;
+    if (!all) { [self showCard:nil]; return; } // không ở trong chat, hoặc lỗi dữ liệu: danh sách sẽ báo
+    HTCustomer *match = HTExactMatch(thread, all);
+    if (match) {
+        // Mở thẻ từ đúng chat thì cập nhật luôn ảnh đại diện mới nhất.
+        NSString *file = thread.avatar && thread.key.length ? HTPhotoImport(thread.avatar, nil) : nil;
+        if (file) [HTStore.shared setAvatar:file for:match];
+        HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:match];
+        card.chatAvatar = thread.avatar;
+        card.phoneSource = thread;
+        if (!match.threadTitle.length) card.thread = thread;
+        if (!thread.key.length) card.notice = @"Nhận theo tên chat, hãy kiểm tra đúng người";
+        [self showCard:card];
+        return;
+    }
+
+    // Thẻ gắn từ bản cũ chỉ có tên chat: mở luôn và nhắc Lưu để bổ sung mã.
+    NSMutableArray<HTCustomer *> *byName = [NSMutableArray array];
+    BOOL keyTaken = NO;
+    for (HTCustomer *c in all) {
+        if (thread.key.length && [c.threadKey isEqualToString:thread.key]) keyTaken = YES;
+        if (thread.title.length && c.threadTitle.length && HTSameTitle(c.threadTitle, thread.title)) [byName addObject:c];
+    }
+    if (!keyTaken && byName.count == 1 && !byName[0].threadKey.length) {
+        [self attach:byName[0] to:thread];
+        return;
+    }
+
+    NSString *title = thread.title.length ? thread.title : @"Đoạn chat này";
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:@"Chat này chưa gắn với khách nào."
+                                                       preferredStyle:UIAlertControllerStyleActionSheet];
+    [a addAction:[UIAlertAction actionWithTitle:@"Tạo thẻ khách mới" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        HTCustomer *c = [HTCustomer new];
+        HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:c];
+        card.thread = thread;
+        card.chatAvatar = thread.avatar;
+        card.phoneSource = thread;
+        [card fillName:thread.title];
+        [self showCard:card];
+    }]];
+    NSArray<HTCustomer *> *possible = HTPossibleMatches(thread, all);
+    for (HTCustomer *c in [possible subarrayWithRange:NSMakeRange(0, MIN(possible.count, 3u))]) {
+        NSString *who = [NSString stringWithFormat:@"Có phải %@%@?", c.name.length ? c.name : c.phone,
+                         c.name.length && c.phone.length ? [@" · " stringByAppendingString:c.phone] : @""];
+        [a addAction:[UIAlertAction actionWithTitle:who style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+            [self attach:c to:thread];
+        }]];
+    }
+    if (all.count) [a addAction:[UIAlertAction actionWithTitle:@"Gắn với khách đã có" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        [self pickCustomerFor:thread];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Xem danh sách khách" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        [self showCard:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    a.popoverPresentationController.sourceView = _button;
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+- (void)attach:(HTCustomer *)customer to:(HTThread *)thread {
+    HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:customer];
+    card.thread = thread;
+    card.chatAvatar = thread.avatar;
+    card.phoneSource = thread;
+    card.notice = @"Kiểm tra đúng khách rồi bấm Lưu để gắn với đoạn chat này";
+    [self showCard:card];
+}
+
+- (void)pickCustomerFor:(HTThread *)thread {
+    HTListViewController *list = [HTListViewController new];
+    __weak HTListViewController *weakList = list;
+    list.onPick = ^(HTCustomer *c) {
+        HTEditViewController *card = [[HTEditViewController alloc] initWithCustomer:c];
+        card.thread = thread;
+        card.chatAvatar = thread.avatar;
+        card.phoneSource = thread;
+        card.notice = @"Kiểm tra đúng khách rồi bấm Lưu để gắn với đoạn chat này";
+        UINavigationController *nav = weakList.navigationController;
+        // Thay danh sách chọn bằng danh sách thường, để bấm Lưu xong quay về đúng chỗ.
+        [nav setViewControllers:@[[HTListViewController new], card] animated:YES];
+    };
+    [self present:@[list]];
+}
+
+/// Nút đổi sang màu nhãn khi chat đang mở đã có thẻ.
+- (void)refreshButton {
+    if (self.presentedViewController || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    HTThread *t = [HTThread currentInScene:self.view.window.windowScene];
+    [self setInChat:t != nil];
+    if (_tick++ % 2 == 0) [HTPhoneScan scanVisible:t scene:self.view.window.windowScene]; // cộng dồn khi người dùng cuộn chat
+    BOOL phone = ({ HTSender f = [HTPhoneScan phonesIn:t].firstObject.sender; f == HTSenderCustomer || f == HTSenderProfile; });
+    NSString *state = [NSString stringWithFormat:@"%d|%lu|%@|%@|%@", phone, (unsigned long)HTStore.shared.revision, t.key ?: @"-", t.title ?: @"-", t.link ?: @"-"];
+    if ([state isEqualToString:_buttonState]) return;
+    _buttonState = state;
+    HTCustomer *c = t ? HTExactMatch(t, [HTStore.shared allCustomers:nil] ?: @[]) : nil;
+    if (c && t.title.length && ![t.title isEqualToString:c.threadTitle]) [HTStore.shared setThreadTitle:t.title for:c];
+    UIButtonConfiguration *cfg = _button.configuration;
+    // Khách vừa cho số mà thẻ chưa có số: đổi biểu tượng để nhắc.
+    BOOL remind = phone && !c.phone.length;
+    cfg.image = [UIImage systemImageNamed:remind ? @"phone.fill.badge.plus" : c ? @"person.crop.circle.badge.checkmark" : t ? @"person.crop.circle.badge.plus" : @"person.text.rectangle"];
+    cfg.baseBackgroundColor = c ? HTColor([HTStore.shared labelWithID:c.labelID].rgb) : UIColor.systemBlueColor;
+    _button.configuration = cfg;
+    _button.accessibilityLabel = remind ? @"Đã thấy số điện thoại khách gửi, mở thẻ" : c ? @"Mở thẻ khách của chat này" : t ? @"Thêm khách từ chat này" : @"Khách hàng";
+}
+
+- (void)showCard:(HTEditViewController *)card {
+    HTListViewController *list = [HTListViewController new];
+    [self present:card ? @[list, card] : @[list]];
+}
+
+- (void)present:(NSArray<UIViewController *> *)stack {
+    HTNavigationController *nav = [HTNavigationController new];
+    nav.viewControllers = stack;
+    __weak typeof(self) weakSelf = self;
+    nav.onClose = ^{ [weakSelf closed]; };
+    for (UIWindow *w in self.view.window.windowScene.windows)
+        if (w.isKeyWindow && w != self.view.window) _previousKey = w;
+    _needsUnlock = NO;
+    [self presentViewController:nav animated:YES completion:nil];
+    [self.view.window makeKeyWindow]; // cần để bàn phím nhập vào cửa sổ này
+}
+
+- (void)closed {
+    [self hideCover];
+    _needsUnlock = NO;
+    [_previousKey makeKeyWindow];
+    [self refreshButton];
+}
+
+#pragma mark - Che nội dung
+
+- (void)showCover {
+    UIWindow *w = self.view.window;
+    if (!self.presentedViewController || !w) return;
+    if (!_cover) {
+        _cover = [[UIView alloc] initWithFrame:w.bounds];
+        _cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _cover.backgroundColor = UIColor.systemBackgroundColor;
+        _cover.accessibilityViewIsModal = YES;
+        UIButton *unlock = [UIButton buttonWithType:UIButtonTypeSystem];
+        UIButtonConfiguration *cfg = UIButtonConfiguration.tintedButtonConfiguration;
+        cfg.title = @"Mở khóa";
+        cfg.image = [UIImage systemImageNamed:@"lock.fill"];
+        cfg.imagePadding = 8;
+        unlock.configuration = cfg;
+        [unlock addTarget:self action:@selector(unlock) forControlEvents:UIControlEventTouchUpInside];
+        unlock.translatesAutoresizingMaskIntoConstraints = NO;
+        [_cover addSubview:unlock];
+        [NSLayoutConstraint activateConstraints:@[
+            [unlock.centerXAnchor constraintEqualToAnchor:_cover.centerXAnchor],
+            [unlock.centerYAnchor constraintEqualToAnchor:_cover.centerYAnchor],
+        ]];
+    }
+    _cover.frame = w.bounds;
+    [w endEditing:YES];
+    [w addSubview:_cover];
+}
+
+- (void)hideCover { [_cover removeFromSuperview]; }
+
+- (void)unlock {
+    [self authenticate:^(BOOL ok) {
+        if (!ok) return;
+        self->_needsUnlock = NO;
+        [self hideCover];
+    }];
+}
+
+- (void)enteredBackground {
+    // Chỉ che khi thật sự rời app và đang bật khóa. Hộp gọi điện, Face ID, thông báo cũng làm app
+    // tạm mất tiêu điểm nhưng không phải rời app. iOS chụp ảnh đa nhiệm sau hàm này nên vẫn được che.
+    if (!self.presentedViewController || !HTLockEnabled()) return;
+    _needsUnlock = YES;
+    [self showCover];
+}
+
+- (void)enteringForeground { _autoPrompt = _needsUnlock; }
+
+- (void)becameActive {
+    if (!_needsUnlock) { [self hideCover]; return; }
+    if (!_autoPrompt) return;
+    _autoPrompt = NO;
+    [self unlock];
+}
+
+@end
+
+@implementation HTOverlayWindow
+
+static HTOverlayWindow *gWindow;
+
++ (void)install {
+    UIWindowScene *scene;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        if (!scene || s.activationState == UISceneActivationStateForegroundActive) scene = (UIWindowScene *)s;
+    }
+    if (!scene) return;
+    if (gWindow) {
+        if (gWindow.windowScene != scene && gWindow.windowScene.activationState != UISceneActivationStateForegroundActive)
+            gWindow.windowScene = scene;
+        if (gWindow.hidden) gWindow.hidden = NO;
+        return;
+    }
+    gWindow = [[HTOverlayWindow alloc] initWithWindowScene:scene];
+    gWindow.windowLevel = UIWindowLevelAlert - 1;
+    gWindow.backgroundColor = UIColor.clearColor;
+    gWindow.overrideUserInterfaceStyle = HTStyle();
+    gWindow.rootViewController = [HTRootViewController new];
+    gWindow.hidden = NO;
+}
+
+// Chạm ngoài nút nổi thì trả về cho Zalo.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (self.rootViewController.presentedViewController) return hit;
+    return [hit isDescendantOfView:self.rootViewController.view] && hit != self.rootViewController.view ? hit : nil;
+}
+
+- (BOOL)canBecomeKeyWindow { return self.rootViewController.presentedViewController != nil; }
+
+// Phương thức riêng của UIKit: để Zalo tự quyết định thanh trạng thái.
+- (BOOL)_canAffectStatusBarAppearance { return NO; }
+
+@end
+
+__attribute__((constructor)) static void HTInit(void) {
+    if ([NSBundle.mainBundle.bundlePath hasSuffix:@".appex"]) return;
+    @autoreleasepool {
+        NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
+        NSOperationQueue *main = NSOperationQueue.mainQueue;
+        HTRootViewController * (^root)(void) = ^{ return (HTRootViewController *)gWindow.rootViewController; };
+        [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:main usingBlock:^(NSNotification *n) {
+            [HTOverlayWindow install];
+            [root() becameActive];
+        }];
+        [nc addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:main usingBlock:^(NSNotification *n) {
+            [root() enteredBackground];
+        }];
+        [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:main usingBlock:^(NSNotification *n) {
+            [root() enteringForeground];
+        }];
+        // Bản dò đầu tiên chỉ dựa vào thông báo "app đã mở" thì nút không hiện trong Zalo, nên kiểm tra định kỳ.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), main.underlyingQueue ?: dispatch_get_main_queue(), ^{
+            NSTimer *timer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) {
+                [HTOverlayWindow install];
+                [root() refreshButton];
+            }];
+            timer.tolerance = 0.1;
+        });
+    }
+}

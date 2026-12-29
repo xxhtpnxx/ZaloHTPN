@@ -1,0 +1,97 @@
+#import <UIKit/UIKit.h>
+#import "HTStore.h"
+#import "HTThread.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+UIColor *HTColor(uint32_t rgb);
+UIImage *HTDot(uint32_t rgb);
+void HTShowError(UIViewController *from, NSString *title, NSError *_Nullable error);
+BOOL HTLockEnabled(void);
+void HTSetLockEnabled(BOOL enabled);
+/// Sáng hoặc tối theo lựa chọn của người dùng; chưa chọn thì theo máy.
+UIUserInterfaceStyle HTStyle(void);
+void HTSetDark(BOOL dark, UIWindow *_Nullable window);
+void HTCall(NSString *phone);
+
+#pragma mark - Ảnh
+
+/// Thu nhỏ, lưu thành JPEG (bỏ GPS), trả về tên file. Nhận NSData hoặc UIImage; NSError được trả lại
+/// nguyên vẹn. Gọi được từ mọi thread.
+NSString *_Nullable HTPhotoImport(id item, NSError **error);
+/// Ảnh trong clipboard, dạng NSData hoặc UIImage.
+NSArray *HTPasteboardImages(void);
+/// Đọc ảnh ở nền, cạnh dài tối đa `pixels`, trả về trên main thread.
+void HTPhotoLoad(NSString *file, CGFloat pixels, void (^done)(UIImage *_Nullable image));
+
+/// Hàng ảnh lớn vuốt ngang.
+@interface HTPhotoPager : UIView
+@property (nonatomic, copy) NSArray<NSString *> *photos;
+@property (nonatomic, copy, nullable) void (^onTap)(NSInteger index);
+/// Người dùng dán ảnh vào khung (menu Dán, bàn phím hoặc CopyHTPN).
+@property (nonatomic, copy, nullable) void (^onPaste)(NSArray *items);
+- (void)scrollTo:(NSInteger)index;
+/// Mở bàn phím và chờ dán ảnh.
+- (void)beginPaste;
+@end
+
+/// Xem ảnh toàn màn hình, chụm để phóng to.
+@interface HTPhotoViewer : UIViewController
+- (instancetype)initWithPhotos:(NSArray<NSString *> *)photos index:(NSInteger)index;
+@property (nonatomic, copy, nullable) void (^onDelete)(NSString *file);
+@end
+
+#pragma mark - Nhãn
+
+extern const CGFloat HTChipBarHeight;
+
+/// Hai dòng nhãn bấm chọn được, cuối cùng là nút thêm. Nhấn giữ một nhãn để sửa hoặc xóa.
+@interface HTChipBar : UIView
+@property (nonatomic, weak) UIViewController *host;
+@property (nonatomic) BOOL showsAll;       // thêm "Tất cả" (id -1) ở đầu
+@property (nonatomic) int64_t selectedID;
+@property (nonatomic, copy, nullable) void (^onPick)(int64_t labelID);
+/// Nhãn vừa được thêm, sửa hoặc xóa.
+@property (nonatomic, copy, nullable) void (^onChange)(void);
+- (void)reload;
+@end
+
+@interface HTLabelEditViewController : UIViewController
+- (instancetype)initWithLabel:(nullable HTLabel *)label done:(void (^)(HTLabel *label))done;
+@end
+
+#pragma mark - Mở cuộc trò chuyện
+
+/// Đóng màn hình khách hàng rồi mở cuộc trò chuyện đã gắn với khách.
+void HTOpenChat(HTCustomer *customer, UIViewController *from);
+/// Kết quả từng kiểu link ở lần mở gần nhất, không chứa mã chat.
+NSString *HTOpenChatLog(void);
+
+#pragma mark - Màn hình
+
+@interface HTListViewController : UITableViewController
+/// Nếu có, bấm một khách sẽ gọi block này thay vì mở thẻ.
+@property (nonatomic, copy, nullable) void (^onPick)(HTCustomer *customer);
+@end
+
+@interface HTEditViewController : UITableViewController
+- (instancetype)initWithCustomer:(HTCustomer *)customer;
+/// Đoạn chat sẽ gắn vào thẻ khi bấm Lưu.
+@property (nonatomic, strong, nullable) HTThread *thread;
+/// Đoạn chat đang mở phía sau thẻ, để lấy SĐT từ tin nhắn. Chỉ một số khách gửi và ô SĐT trống thì tự điền.
+@property (nonatomic, strong, nullable) HTThread *phoneSource;
+/// Dòng nhắc hiện ở đầu thẻ.
+@property (nonatomic, copy, nullable) NSString *notice;
+/// Ảnh đại diện lấy từ chat đang mở; dùng luôn nếu thẻ chưa có, nếu không thì chờ người dùng chọn.
+@property (nonatomic, strong, nullable) UIImage *chatAvatar;
+- (void)fillName:(NSString *)name;
+/// Điền các ô còn trống từ nội dung tin nhắn.
+- (void)fillFromMessage:(NSString *)text;
+@end
+
+/// Cửa sổ riêng nằm trên Zalo, chứa nút nổi và màn hình khách hàng.
+@interface HTOverlayWindow : UIWindow
++ (void)install;
+@end
+
+NS_ASSUME_NONNULL_END

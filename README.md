@@ -1,6 +1,19 @@
 # ZaloHTPN
 
-Tweak iOS rootless giúp quản lý khách hàng ngay trong Zalo, làm theo [MessHTPN](https://github.com/xxhtpnxx/MessHTPN).
+Tweak iOS rootless (arm64, iOS 15 trở lên) giúp quản lý khách hàng ngay trong Zalo, dùng chung thiết kế với [MessHTPN](https://github.com/xxhtpnxx/MessHTPN).
 
-**v0.0.1 mới là bản dò**: có một nút nổi để copy tên class, tên trường của màn hình đang mở, dùng để viết bản chính.
-Không ghi tên khách, SĐT, mã tài khoản hay nội dung tin nhắn; không gửi gì ra ngoài.
+- Mở chat rồi bấm nút nổi: ra đúng thẻ khách, hoặc tạo thẻ mới với tên và ảnh đại diện có sẵn
+- Tự nhận SĐT từ hồ sơ Zalo hoặc tin nhắn khách gửi
+- Nhãn, ghi chú, ảnh, tìm kiếm, công tắc sáng tối, khóa Face ID
+- Nút **Mở chat** ở từng khách
+- Sao lưu và khôi phục bằng file `.zalohtpn`, xuất CSV
+
+Dữ liệu chỉ nằm trong máy, ở vùng riêng của Zalo; **xóa app Zalo là mất**, nên hãy sao lưu. File sao lưu không có mật khẩu.
+Danh sách khách tách riêng với MessHTPN.
+
+## Kỹ thuật
+
+Không hook Zalo. Cấu trúc trong `HTThread.m` và cách mở chat trong `HTOpenChat.m` lấy từ bản dò trên Zalo 26.12.01; hai file này
+là phần duy nhất phụ thuộc Zalo. Nếu bản Zalo mới làm hỏng: danh sách khách → **⋯ → Copy thông tin chẩn đoán**.
+
+Build: `./build.sh` (Linux, cần `clang`, `lld`, `dpkg-deb`, `git`). Đổi `Version` trong `control` rồi push lên `main` là có Release mới.
