@@ -13,6 +13,8 @@ void HTSetLockEnabled(BOOL enabled);
 UIUserInterfaceStyle HTStyle(void);
 void HTSetDark(BOOL dark, UIWindow *_Nullable window);
 void HTCall(NSString *phone);
+/// "Hôm nay 08:12", "Hôm qua 21:40", "25/12 14:05".
+NSString *HTWhen(NSDate *date);
 
 #pragma mark - Màu nền
 
@@ -20,6 +22,15 @@ extern const NSInteger HTToneCount;
 NSString *HTToneName(NSInteger tone);
 NSInteger HTTone(void);
 void HTSetTone(NSInteger tone);
+/// Tông tự chọn từ bảng màu đầy đủ.
+extern const NSInteger HTCustomTone;
+void HTSetCustomColor(UIColor *color);
+UIColor *HTCustomColor(void);
+/// Màu này hợp với chữ trắng (YES) hay chữ đen.
+BOOL HTIsDarkColor(UIColor *color);
+/// Màu nút và chữ phụ, tự đổi nếu lẫn vào nền.
+UIColor *HTAccent(void);
+UIColor *HTSecondary(void);
 /// Ô màu nhỏ để hiện trong menu, theo chế độ sáng hoặc tối đang dùng.
 UIImage *HTToneSwatch(NSInteger tone, UITraitCollection *traits);
 /// Nền màn hình; grouped cho màn hình có các khối (thẻ khách).

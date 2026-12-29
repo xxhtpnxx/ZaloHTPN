@@ -36,8 +36,7 @@ void HTCall(NSString *phone) {
     if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
-/// "Hôm nay 08:12", "Hôm qua 21:40", "25/12 14:05", hoặc "25/12/2025 14:05" nếu khác năm.
-static NSString *HTWhen(NSDate *date) {
+NSString *HTWhen(NSDate *date) {
     static NSDateFormatter *df;
     if (!df) {
         df = [NSDateFormatter new];
@@ -53,63 +52,78 @@ static NSString *HTWhen(NSDate *date) {
 
 #pragma mark - Dòng khách
 
+/// Bản ngắn cho danh sách: "18:34", "Hôm qua", "25/12", "25/12/25".
+static NSString *HTShortWhen(NSDate *date) {
+    NSArray<NSString *> *p = [HTWhen(date) componentsSeparatedByString:@" "];
+    if ([p[0] isEqualToString:@"Hôm"]) return [p[1] isEqualToString:@"nay"] ? p.lastObject : @"Hôm qua";
+    return p[0].length == 10 ? [p[0] stringByReplacingCharactersInRange:NSMakeRange(6, 2) withString:@""] : p[0];
+}
+
+/// Dòng gọn: ảnh, chấm màu nhãn + tên, giờ lưu; bên dưới là nhu cầu; bên phải là nút gọi và mở chat.
 @interface HTCustomerCell : UITableViewCell
 @property (nonatomic, copy) void (^onChat)(void);
 - (void)show:(HTCustomer *)c;
 @end
 
 @implementation HTCustomerCell {
-    UIImageView *_photo;
-    UILabel *_name, *_note, *_detail, *_tag;
+    UIImageView *_photo, *_dot;
+    UILabel *_name, *_note, *_time;
     UIButton *_chat, *_phone;
     NSString *_number;
     NSString *_file;
 }
 
+- (UIButton *)icon:(SEL)action {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    NSLayoutConstraint *w = [b.widthAnchor constraintEqualToConstant:42];
+    w.priority = 999; // nhường khi nút bị ẩn
+    [NSLayoutConstraint activateConstraints:@[w, [b.heightAnchor constraintEqualToConstant:44]]];
+    return b;
+}
+
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuse {
     if ((self = [super initWithStyle:style reuseIdentifier:reuse])) {
         self.backgroundColor = UIColor.clearColor; // để lộ màu nền đã chọn
+        self.separatorInset = UIEdgeInsetsMake(0, 72, 0, 0);
         _photo = [UIImageView new];
         _photo.clipsToBounds = YES;
         _photo.backgroundColor = UIColor.tertiarySystemFillColor;
-        _photo.tintColor = UIColor.secondaryLabelColor;
+        _dot = [UIImageView new];
+        [_dot setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_dot setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         _name = [UILabel new];
         _name.font = [UIFont preferredFontForTextStyle:UIFontTextStyleHeadline];
-        _detail = [UILabel new];
-        _detail.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        _detail.textColor = UIColor.secondaryLabelColor;
-        _detail.numberOfLines = 2;
+        [_name setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
+        _time = [UILabel new];
+        _time.font = [UIFont preferredFontForTextStyle:UIFontTextStyleCaption1];
+        [_time setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+        [_time setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
         _note = [UILabel new];
         _note.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
-        _note.numberOfLines = 3;
-        _tag = [UILabel new];
-        _tag.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        _chat = [UIButton buttonWithType:UIButtonTypeSystem];
-        [_chat setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        [_chat setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-        [_chat addTarget:self action:@selector(chat) forControlEvents:UIControlEventTouchUpInside];
-        [_chat.heightAnchor constraintEqualToConstant:36].active = YES;
-        _phone = [UIButton buttonWithType:UIButtonTypeSystem];
-        _phone.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeading;
-        [_phone addTarget:self action:@selector(call) forControlEvents:UIControlEventTouchUpInside];
-        [_phone.heightAnchor constraintEqualToConstant:26].active = YES;
-        UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[_name, _tag, _phone, _note, _detail]];
+        _note.numberOfLines = 2;
+        UIStackView *top = [[UIStackView alloc] initWithArrangedSubviews:@[_dot, _name, _time]];
+        top.spacing = 6;
+        top.alignment = UIStackViewAlignmentCenter;
+        UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[top, _note]];
         text.axis = UILayoutConstraintAxisVertical;
-        text.spacing = 3;
-        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_photo, text, _chat]];
-        [text setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-        row.spacing = 12;
+        text.spacing = 2;
+        _phone = [self icon:@selector(call)];
+        _chat = [self icon:@selector(chat)];
+        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_photo, text, _phone, _chat]];
+        [row setCustomSpacing:10 afterView:_photo];
+        [row setCustomSpacing:4 afterView:text];
         row.alignment = UIStackViewAlignmentCenter;
         row.translatesAutoresizingMaskIntoConstraints = NO;
         [self.contentView addSubview:row];
         UIView *c = self.contentView;
         [NSLayoutConstraint activateConstraints:@[
-            [_photo.widthAnchor constraintEqualToConstant:60],
-            [_photo.heightAnchor constraintEqualToConstant:60],
-            [row.topAnchor constraintEqualToAnchor:c.topAnchor constant:10],
-            [row.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-10],
+            [_photo.widthAnchor constraintEqualToConstant:46],
+            [_photo.heightAnchor constraintEqualToConstant:46],
+            [row.topAnchor constraintEqualToAnchor:c.topAnchor constant:7],
+            [row.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-7],
             [row.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:16],
-            [row.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-16],
+            [row.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-6],
         ]];
     }
     return self;
@@ -120,50 +134,36 @@ static NSString *HTWhen(NSDate *date) {
 - (void)chat { if (self.onChat) self.onChat(); }
 
 - (void)show:(HTCustomer *)c {
-    BOOL linked = c.threadKey.length || c.threadTitle.length;
-    UIButtonConfiguration *chat = linked ? UIButtonConfiguration.tintedButtonConfiguration : UIButtonConfiguration.grayButtonConfiguration;
-    chat.attributedTitle = [[NSAttributedString alloc] initWithString:linked ? @"Mở chat" : @"Gắn chat"
-                                                           attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]}];
-    chat.image = [UIImage systemImageNamed:linked ? @"bubble.left.fill" : @"link"];
-    chat.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:12];
-    chat.imagePadding = 4;
-    chat.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    chat.contentInsets = NSDirectionalEdgeInsetsMake(6, 10, 6, 10);
-    _chat.configuration = chat;
-    _chat.hidden = !self.onChat;
-    NSString *note = [c.note stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    _note.text = note;
-    _note.hidden = !note.length;
-    _name.text = c.name.length ? c.name : c.phone;
-    NSMutableArray *sub = [NSMutableArray array];
-    if (c.address.length) [sub addObject:c.address];
-    _detail.text = [sub componentsJoinedByString:@" · "];
-    _detail.hidden = !sub.count;
-
     HTLabel *label = [HTStore.shared labelWithID:c.labelID];
-    NSTextAttachment *dot = [NSTextAttachment textAttachmentWithImage:HTDot(label.rgb)];
-    NSMutableAttributedString *tag = [[NSAttributedString attributedStringWithAttachment:dot] mutableCopy];
-    [tag appendAttributedString:[[NSAttributedString alloc] initWithString:[@" " stringByAppendingString:label.name]]];
-    [tag appendAttributedString:[[NSAttributedString alloc] initWithString:[@" · " stringByAppendingString:HTWhen(c.createdAt)]
-                                                                attributes:@{NSForegroundColorAttributeName: UIColor.secondaryLabelColor}]];
-    _tag.attributedText = tag;
+    _dot.image = HTDot(label.rgb);
+    _name.text = c.name.length ? c.name : c.phone;
+    _time.text = HTShortWhen(c.createdAt);
+    _time.textColor = HTSecondary();
+
+    // Nhu cầu trong ghi chú; chưa ghi thì hiện địa chỉ, rồi tới SĐT.
+    NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+    NSString *note = [[c.note stringByTrimmingCharactersInSet:space] stringByReplacingOccurrencesOfString:@"\n" withString:@" · "];
+    NSString *other = c.address.length ? [c.address stringByReplacingOccurrencesOfString:@"\n" withString:@", "] : c.name.length ? c.phone : @"";
+    _note.text = note.length ? note : other.length ? other : @"Chưa ghi nhu cầu";
+    _note.textColor = note.length ? UIColor.labelColor : HTSecondary();
+
+    BOOL linked = c.threadKey.length || c.threadTitle.length;
+    UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:18];
+    [_chat setImage:[UIImage systemImageNamed:linked ? @"bubble.left.fill" : @"link" withConfiguration:size] forState:UIControlStateNormal];
+    _chat.tintColor = linked ? HTAccent() : HTSecondary();
+    _chat.accessibilityLabel = linked ? @"Mở chat" : @"Gắn chat";
+    _chat.hidden = !self.onChat;
+    _number = c.phone;
+    [_phone setImage:[UIImage systemImageNamed:@"phone.fill" withConfiguration:size] forState:UIControlStateNormal];
+    _phone.tintColor = UIColor.systemGreenColor;
+    _phone.hidden = !c.phone.length || !self.onChat;
+    _phone.accessibilityLabel = [@"Gọi " stringByAppendingString:c.phone];
+    _name.accessibilityLabel = [NSString stringWithFormat:@"%@, nhãn %@", _name.text, label.name];
 
     // Ưu tiên ảnh đại diện (tròn); chưa có thì dùng ảnh đầu tiên trong thẻ (bo góc).
-    _number = c.phone;
-    BOOL has = c.phone.length > 0;
-    UIButtonConfiguration *call = UIButtonConfiguration.plainButtonConfiguration;
-    call.attributedTitle = [[NSAttributedString alloc] initWithString:has ? c.phone : @"Chưa có SĐT"
-                                                           attributes:@{NSFontAttributeName: [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline]}];
-    call.image = [UIImage systemImageNamed:has ? @"phone.fill" : @"phone"];
-    call.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:11];
-    call.imagePadding = 5;
-    call.contentInsets = NSDirectionalEdgeInsetsZero;
-    call.baseForegroundColor = has ? UIColor.systemBlueColor : UIColor.secondaryLabelColor;
-    _phone.configuration = call;
-    _phone.userInteractionEnabled = has; // chưa có số thì chạm vào là mở thẻ như cả dòng
-    _phone.accessibilityLabel = has ? [@"Gọi " stringByAppendingString:c.phone] : @"Chưa có SĐT";
     _file = c.avatar.length ? c.avatar : c.photos.firstObject;
-    _photo.layer.cornerRadius = c.avatar.length || !_file ? 30 : 10;
+    _photo.layer.cornerRadius = c.avatar.length || !_file ? 23 : 9;
+    _photo.tintColor = HTSecondary();
     _photo.image = [UIImage systemImageNamed:@"person.fill"];
     _photo.contentMode = UIViewContentModeCenter;
     if (!_file) return;
@@ -181,7 +181,7 @@ static NSString *HTWhen(NSDate *date) {
 
 #pragma mark - Danh sách
 
-@interface HTListViewController () <UISearchResultsUpdating, UIDocumentPickerDelegate>
+@interface HTListViewController () <UISearchResultsUpdating, UIDocumentPickerDelegate, UIColorPickerViewControllerDelegate>
 @end
 
 @implementation HTListViewController {
@@ -194,6 +194,7 @@ static NSString *HTWhen(NSDate *date) {
     UILabel *_count;
     UISwitch *_dark;
     UIButton *_palette;
+    NSArray<UIView *> *_dim; // các view dùng màu chữ phụ
     UIButton *_remind;
     UILabel *_empty;
 }
@@ -214,6 +215,7 @@ static NSString *HTWhen(NSDate *date) {
     self.navigationItem.searchController = _search;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.definesPresentationContext = YES;
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
 
     __weak typeof(self) weakSelf = self;
     if (!self.onPick) {
@@ -263,7 +265,7 @@ static NSString *HTWhen(NSDate *date) {
     [_dark addTarget:self action:@selector(toggleDark) forControlEvents:UIControlEventValueChanged];
     UIImageView *sun = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sun.max.fill"]];
     UIImageView *moon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"moon.fill"]];
-    sun.tintColor = moon.tintColor = UIColor.secondaryLabelColor;
+    _dim = @[sun, moon];
     UIButtonConfiguration *remind = UIButtonConfiguration.tintedButtonConfiguration;
     remind.attributedTitle = [[NSAttributedString alloc] initWithString:@"Nên sao lưu"
                                                              attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold]}];
@@ -305,6 +307,9 @@ static NSString *HTWhen(NSDate *date) {
 - (void)rebuildPalette {
     __weak typeof(self) weakSelf = self;
     UITraitCollection *traits = [UITraitCollection traitCollectionWithUserInterfaceStyle:_dark.on ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight];
+    UIAction *full = [UIAction actionWithTitle:@"Bảng màu đầy đủ…" image:HTTone() == HTCustomTone ? HTToneSwatch(HTCustomTone, traits) : [UIImage systemImageNamed:@"eyedropper"]
+                                    identifier:nil handler:^(__kindof UIAction *x) { [weakSelf pickColor]; }];
+    full.state = HTTone() == HTCustomTone ? UIMenuElementStateOn : UIMenuElementStateOff;
     NSMutableArray *items = [NSMutableArray array];
     for (NSInteger i = 0; i < HTToneCount; i++) {
         UIAction *a = [UIAction actionWithTitle:HTToneName(i) image:HTToneSwatch(i, traits) identifier:nil handler:^(__kindof UIAction *x) {
@@ -315,12 +320,40 @@ static NSString *HTWhen(NSDate *date) {
         a.state = i == HTTone() ? UIMenuElementStateOn : UIMenuElementStateOff;
         [items addObject:a];
     }
-    _palette.menu = [UIMenu menuWithTitle:@"Màu nền" children:items];
+    UIMenu *ready = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:items];
+    _palette.menu = [UIMenu menuWithTitle:@"Màu nền" children:@[full, ready]];
 }
+
+- (void)pickColor {
+    UIColorPickerViewController *p = [UIColorPickerViewController new];
+    p.title = @"Màu nền";
+    p.supportsAlpha = NO;
+    p.selectedColor = HTTone() == HTCustomTone ? HTCustomColor() : [HTBackground(NO) resolvedColorWithTraitCollection:self.traitCollection];
+    p.delegate = self;
+    [self presentViewController:p animated:YES completion:nil];
+}
+
+/// Đổi màu ngay khi đang kéo chọn, và chuyển sáng/tối theo màu để chữ luôn đọc được.
+- (void)colorPickerViewController:(UIColorPickerViewController *)picker didSelectColor:(UIColor *)color continuously:(BOOL)continuously {
+    HTSetCustomColor(color);
+    BOOL dark = HTIsDarkColor(color);
+    if (_dark.on != dark) {
+        [_dark setOn:dark animated:YES];
+        HTSetDark(dark, self.view.window);
+    }
+    [self applyTone];
+    if (!continuously) [self rebuildPalette];
+}
+
+- (void)colorPickerViewControllerDidFinish:(UIColorPickerViewController *)picker { [self rebuildPalette]; }
 
 - (void)applyTone {
     self.tableView.backgroundColor = HTBackground(NO);
     if (self.navigationController) HTApplyLook(self.navigationController);
+    _palette.tintColor = HTAccent();
+    for (UIView *v in _dim) v.tintColor = HTSecondary();
+    _count.textColor = _empty.textColor = HTSecondary();
+    [self.tableView reloadData];
 }
 
 - (void)viewWillAppear:(BOOL)animated {

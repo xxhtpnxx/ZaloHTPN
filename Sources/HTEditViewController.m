@@ -120,7 +120,7 @@ static NSString *HTClean(NSString *s) {
     _chips.selectedID = _labelID;
     _chips.onPick = ^(int64_t labelID) { [weakSelf pickLabel:labelID]; };
 
-    UIColor *tint = UIColor.systemBlueColor;
+    UIColor *tint = HTAccent();
     _pasteCell = [self actionCell:@"Điền từ tin nhắn đã copy" symbol:@"doc.on.clipboard" color:tint];
     _copyCell = [self actionCell:@"Copy thông tin giao hàng" symbol:@"doc.on.doc" color:tint];
     _deleteCell = [self actionCell:@"Xóa khách này" symbol:@"trash" color:UIColor.systemRedColor];
@@ -163,7 +163,7 @@ static NSString *HTClean(NSString *s) {
     _avatarButton.clipsToBounds = YES;
     _avatarButton.layer.cornerRadius = 36;
     _avatarButton.backgroundColor = UIColor.tertiarySystemFillColor;
-    _avatarButton.tintColor = UIColor.secondaryLabelColor;
+    _avatarButton.tintColor = HTSecondary();
     _avatarButton.accessibilityLabel = @"Ảnh đại diện";
     [_avatarButton addTarget:self action:@selector(tapAvatar) forControlEvents:UIControlEventTouchUpInside];
     [NSLayoutConstraint activateConstraints:@[[_avatarButton.widthAnchor constraintEqualToConstant:72], [_avatarButton.heightAnchor constraintEqualToConstant:72]]];
@@ -315,7 +315,7 @@ static NSString *HTClean(NSString *s) {
         cfg.text = p.number;
         cfg.secondaryText = p.sender == HTSenderProfile ? (used ? @"Lấy từ hồ sơ Zalo, kiểm tra rồi Lưu" : @"Trong hồ sơ Zalo") : used && [p.number isEqualToString:_autoPhone] ? @"Tự nhận từ tin nhắn khách gửi, kiểm tra rồi Lưu"
             : p.sender == HTSenderCustomer ? @"Khách gửi trong chat" : p.sender == HTSenderMe ? @"Bạn gửi trong chat" : @"Thấy trong chat";
-        cfg.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+        cfg.secondaryTextProperties.color = HTSecondary();
         cfg.image = [UIImage systemImageNamed:@"text.bubble"];
         cell.contentConfiguration = cfg;
         cell.accessoryType = used ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
@@ -323,7 +323,7 @@ static NSString *HTClean(NSString *s) {
     }
     _phoneCells = cells;
     _scanCell = self.phoneSource ? [self actionCell:_scanning ? @"Đang quét tin cũ… chạm để dừng" : @"Quét SĐT trong tin nhắn cũ hơn"
-                                             symbol:_scanning ? @"stop.circle" : @"text.magnifyingglass" color:UIColor.systemBlueColor] : nil;
+                                             symbol:_scanning ? @"stop.circle" : @"text.magnifyingglass" color:HTAccent()] : nil;
     [self rebuildSections];
 }
 
@@ -383,7 +383,7 @@ static NSString *HTClean(NSString *s) {
     cfg.text = title.length ? title : @"Đoạn chat đang mở";
     BOOL linked = self.thread ? [self.thread.key isEqualToString:_customer.threadKey] && [self.thread.title isEqualToString:_customer.threadTitle] : YES;
     cfg.secondaryText = linked ? @"Chạm để mở cuộc trò chuyện" : @"Bấm Lưu để gắn với thẻ này";
-    cfg.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+    cfg.secondaryTextProperties.color = HTSecondary();
     cfg.image = [UIImage systemImageNamed:@"bubble.left.and.bubble.right"];
     _threadCell.contentConfiguration = cfg;
     [self rebuildSections];
@@ -679,6 +679,13 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
     if (section == 0) return self.notice;
     return rows == _labelRows ? @"Nhãn" : rows == _infoRows ? @"Số điện thoại" : rows == _photoRows ? @"Ảnh" : rows == _addressRows ? @"Địa chỉ" :
            rows == _noteRows ? @"Ghi chú, nhu cầu khách" : rows.firstObject == _threadCell ? @"Đoạn chat" : nil;
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section != 0 || !_customer.rowID) return nil;
+    NSString *made = [@"Lưu: " stringByAppendingString:HTWhen(_customer.createdAt)];
+    BOOL edited = [_customer.updatedAt timeIntervalSinceDate:_customer.createdAt] > 60;
+    return edited ? [made stringByAppendingFormat:@"  ·  Sửa: %@", HTWhen(_customer.updatedAt)] : made;
 }
 
 - (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
