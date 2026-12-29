@@ -25,6 +25,8 @@ static const int64_t HTDefaultLabelID = 0;
 @property (nonatomic, copy) NSArray<NSString *> *photos; // tên file, theo thứ tự
 @property (nonatomic, strong) NSDate *createdAt;
 @property (nonatomic, strong) NSDate *updatedAt;
+/// Khách của app kia, chỉ để xem: nhãn đi kèm. nil nếu là khách của app này.
+@property (nonatomic, strong, nullable) HTLabel *foreignLabel;
 @end
 
 /// Chỉ dùng trên main thread.

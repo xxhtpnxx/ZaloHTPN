@@ -142,7 +142,8 @@ static UIStackView *HTStack(NSArray<UIView *> *views, UILayoutConstraintAxis axi
     name.text = _name;
     name.font = [UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];
     detail.text = _detail;
-    detail.font = [UIFont systemFontOfSize:12.5];
+    detail.font = [UIFont systemFontOfSize:13];
+    detail.numberOfLines = 6;
     detail.textColor = HTPair(0x5F636B, 0xB4B4BD);
     UIStackView *row = HTStack(@[_face, HTStack(@[name, detail], UILayoutConstraintAxisVertical, 1)], UILayoutConstraintAxisHorizontal, 10);
     row.alignment = UIStackViewAlignmentCenter;

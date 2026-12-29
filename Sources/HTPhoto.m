@@ -99,7 +99,7 @@ void HTPhotoLoad(NSString *file, CGFloat pixels, void (^done)(UIImage *)) {
     if (hit) { done(hit); return; }
     dispatch_async(queue, ^{
         UIImage *image = nil;
-        CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)[HTStore.photoDirectory URLByAppendingPathComponent:file], NULL);
+        CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)([file hasPrefix:@"/"] ? [NSURL fileURLWithPath:file] : [HTStore.photoDirectory URLByAppendingPathComponent:file]), NULL);
         if (src) {
             image = HTDownsample(src, pixels);
             CFRelease(src);

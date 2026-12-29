@@ -1,0 +1,195 @@
+#import "HTShare.h"
+#import "HTParser.h"
+#import <stdio.h>
+
+NSString *const HTOtherApp = @"Messenger";
+const BOOL HTIsZalo = YES;
+static NSString *const kMe = @"zalo", *const kOther = @"mess";
+static NSString *const kOffKey = @"ZaloHTPN.shareOff";
+static CFAbsoluteTime gStart;
+
+__attribute__((constructor)) static void HTShareInit(void) { gStart = CFAbsoluteTimeGetCurrent(); }
+
+BOOL HTJustLaunched(void) { return CFAbsoluteTimeGetCurrent() - gStart < 8; }
+
+static NSURL *HTFolder(void) {
+    return [NSURL fileURLWithPath:@"/var/jb/var/mobile/Documents/HTPN-Chung" isDirectory:YES]; // cạnh thư mục sao lưu
+}
+static NSURL *HTListFile(NSString *app) { return [HTFolder() URLByAppendingPathComponent:[app stringByAppendingString:@".json"]]; }
+static NSURL *HTFaces(NSString *app) { return [HTFolder() URLByAppendingPathComponent:[app stringByAppendingString:@"-anh"] isDirectory:YES]; }
+static NSURL *HTRequestFile(NSString *app) { return [HTFolder() URLByAppendingPathComponent:[@"mo-" stringByAppendingString:app]]; }
+
+/// Ghi ra file tạm cùng thư mục rồi đổi tên, để app kia không bao giờ đọc phải file dở.
+static BOOL HTWrite(NSData *data, NSURL *file) {
+    if (!data) return NO;
+    NSURL *tmp = [file URLByAppendingPathExtension:@"tmp"];
+    if (![data writeToURL:tmp options:NSDataWritingFileProtectionCompleteUntilFirstUserAuthentication error:nil]) return NO;
+    return rename(tmp.fileSystemRepresentation, file.fileSystemRepresentation) == 0;
+}
+
+static dispatch_queue_t HTShareQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("htpn.share", DISPATCH_QUEUE_SERIAL); });
+    return q;
+}
+
+static NSUInteger gExported = NSUIntegerMax;
+
+BOOL HTSharing(void) { return ![NSUserDefaults.standardUserDefaults boolForKey:kOffKey]; }
+
+void HTSetSharing(BOOL on) {
+    [NSUserDefaults.standardUserDefaults setBool:!on forKey:kOffKey];
+    gExported = NSUIntegerMax;
+    if (on) { HTShareExport(); return; }
+    dispatch_async(HTShareQueue(), ^{
+        [NSFileManager.defaultManager removeItemAtURL:HTListFile(kMe) error:nil];
+        [NSFileManager.defaultManager removeItemAtURL:HTFaces(kMe) error:nil];
+    });
+}
+
+void HTShareExport(void) {
+    if (!HTSharing() || gExported == HTStore.shared.revision) return;
+    NSArray<HTCustomer *> *all = [HTStore.shared allCustomers:nil];
+    if (!all) return;
+    gExported = HTStore.shared.revision;
+    NSMutableArray *labels = [NSMutableArray array], *people = [NSMutableArray array];
+    for (HTLabel *l in HTStore.shared.labels) [labels addObject:@{@"id": @(l.rowID), @"name": l.name, @"rgb": @(l.rgb)}];
+    NSMutableSet *faces = [NSMutableSet set];
+    for (HTCustomer *c in all) {
+        if (c.avatar.length) [faces addObject:c.avatar];
+        [people addObject:@{
+            @"id": @(c.rowID), @"name": c.name, @"phone": c.phone, @"address": c.address, @"note": c.note,
+            @"label": @([HTStore.shared labelWithID:c.labelID].rowID), @"avatar": c.avatar,
+            @"created": @(c.createdAt.timeIntervalSince1970), @"updated": @(c.updatedAt.timeIntervalSince1970),
+            @"chat": c.threadTitle.length ? c.threadTitle : c.threadKey.length ? @"·" : @"",
+        }];
+    }
+    NSData *json = [NSJSONSerialization dataWithJSONObject:@{@"version": @1, @"labels": labels, @"customers": people} options:0 error:nil];
+
+    // Cho phép chạy nốt khi người dùng vừa chuyển sang app kia.
+    UIApplication *app = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
+    void (^end)(void) = ^{
+        if (task == UIBackgroundTaskInvalid) return;
+        [app endBackgroundTask:task];
+        task = UIBackgroundTaskInvalid;
+    };
+    task = [app beginBackgroundTaskWithName:@"htpn.share" expirationHandler:end];
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_group_async(group, HTShareQueue(), ^{
+        NSFileManager *fm = NSFileManager.defaultManager;
+        [fm createDirectoryAtURL:HTFaces(kMe) withIntermediateDirectories:YES attributes:nil error:nil];
+        HTWrite(json, HTListFile(kMe));
+        for (NSURL *u in [fm contentsOfDirectoryAtURL:HTFaces(kMe) includingPropertiesForKeys:nil options:0 error:nil])
+            if (![faces containsObject:u.lastPathComponent]) [fm removeItemAtURL:u error:nil];
+    });
+    for (NSString *file in faces) { // ảnh đại diện nhỏ; ảnh khác trong thẻ không chép
+        NSURL *to = [HTFaces(kMe) URLByAppendingPathComponent:file];
+        if ([NSFileManager.defaultManager fileExistsAtPath:to.path]) continue;
+        dispatch_group_enter(group);
+        HTPhotoLoad(file, 260, ^(UIImage *image) {
+            UIImage *clean = image;
+            dispatch_async(HTShareQueue(), ^{
+                if (clean) HTWrite(UIImageJPEGRepresentation(clean, 0.85), to);
+                dispatch_group_leave(group);
+            });
+        });
+    }
+    dispatch_group_notify(group, dispatch_get_main_queue(), end);
+}
+
+#pragma mark - Đọc của app kia
+
+static NSString *HTText(NSDictionary *d, NSString *key) {
+    id v = d[key];
+    return [v isKindOfClass:NSString.class] ? v : @"";
+}
+static double HTNumberIn(NSDictionary *d, NSString *key) {
+    id v = d[key];
+    return [v isKindOfClass:NSNumber.class] ? [v doubleValue] : 0;
+}
+
+/// Nhãn của app kia ứng với nhãn nào bên này: cùng tên, hoặc cùng là một trong 5 nhãn có sẵn.
+static int64_t HTMapLabel(HTLabel *theirs) {
+    NSArray<HTLabel *> *mine = HTStore.shared.labels;
+    for (HTLabel *l in mine) if ([HTFold(l.name) isEqualToString:HTFold(theirs.name)]) return l.rowID;
+    if (theirs.rowID <= 4) for (HTLabel *l in mine) if (l.rowID == theirs.rowID) return l.rowID;
+    return -100 - theirs.rowID; // chỉ hiện ở Đang theo
+}
+
+NSArray<HTCustomer *> *HTShareOther(void) {
+    if (!HTSharing()) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:HTListFile(kOther)];
+    NSDictionary *root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![root isKindOfClass:NSDictionary.class] || ![root[@"customers"] isKindOfClass:NSArray.class] || ![root[@"labels"] isKindOfClass:NSArray.class]) return nil;
+    NSMutableDictionary<NSNumber *, HTLabel *> *labels = [NSMutableDictionary dictionary];
+    for (NSDictionary *d in root[@"labels"]) {
+        if (![d isKindOfClass:NSDictionary.class]) continue;
+        HTLabel *l = [HTLabel new];
+        l.rowID = (int64_t)HTNumberIn(d, @"id");
+        l.name = HTText(d, @"name");
+        l.rgb = (uint32_t)HTNumberIn(d, @"rgb") & 0xFFFFFF;
+        labels[@(l.rowID)] = l;
+    }
+    HTLabel *unknown = [HTStore.shared labelWithID:HTDefaultLabelID];
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary *d in root[@"customers"]) {
+        if (![d isKindOfClass:NSDictionary.class]) continue;
+        HTCustomer *c = [HTCustomer new];
+        c.rowID = (int64_t)HTNumberIn(d, @"id");
+        c.name = HTText(d, @"name");
+        c.phone = HTText(d, @"phone");
+        c.address = HTText(d, @"address");
+        c.note = HTText(d, @"note");
+        c.threadTitle = HTText(d, @"chat");
+        c.createdAt = [NSDate dateWithTimeIntervalSince1970:HTNumberIn(d, @"created")];
+        c.updatedAt = [NSDate dateWithTimeIntervalSince1970:HTNumberIn(d, @"updated")];
+        c.foreignLabel = labels[@((int64_t)HTNumberIn(d, @"label"))] ?: unknown;
+        c.labelID = HTMapLabel(c.foreignLabel);
+        NSString *face = HTText(d, @"avatar").lastPathComponent;
+        if (face.length) c.avatar = [HTFaces(kOther) URLByAppendingPathComponent:face].path;
+        [out addObject:c];
+    }
+    return out;
+}
+
+#pragma mark - Chuyển app
+
+void HTShareOpen(HTCustomer *c, BOOL card, UIViewController *from) {
+    NSDictionary *d = @{@"id": @(c.rowID), @"card": @(card), @"time": @(NSDate.date.timeIntervalSince1970)};
+    if (!HTWrite([NSJSONSerialization dataWithJSONObject:d options:0 error:nil], HTRequestFile(kOther))) {
+        HTShowError(from, @"Không ghi được vào thư mục chung", nil);
+        return;
+    }
+    [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"fb-messenger://"] options:@{} completionHandler:^(BOOL ok) {
+        if (ok) return;
+        // Cách dự phòng: nhờ hệ thống mở theo mã app.
+        Class ws = NSClassFromString(@"LSApplicationWorkspace");
+        SEL shared = NSSelectorFromString(@"defaultWorkspace"), open = NSSelectorFromString(@"openApplicationWithBundleID:");
+        id space = [ws respondsToSelector:shared] ? ((id (*)(id, SEL))[ws methodForSelector:shared])(ws, shared) : nil;
+        if ([space respondsToSelector:open] && ((BOOL (*)(id, SEL, id))[space methodForSelector:open])(space, open, @"com.facebook.Messenger")) return;
+        HTShowError(from, [NSString stringWithFormat:@"Không chuyển sang %@ được", HTOtherApp], nil);
+    }];
+}
+
+BOOL HTShareTakeRequest(int64_t *rowID, BOOL *card) {
+    NSURL *file = HTRequestFile(kMe);
+    NSData *data = [NSData dataWithContentsOfURL:file];
+    if (!data) return NO;
+    [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+    NSDictionary *d = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![d isKindOfClass:NSDictionary.class] || !HTSharing()) return NO;
+    double age = NSDate.date.timeIntervalSince1970 - HTNumberIn(d, @"time");
+    if (age < -5 || age > 30) return NO; // yêu cầu cũ, bỏ
+    *rowID = (int64_t)HTNumberIn(d, @"id");
+    *card = HTNumberIn(d, @"card") != 0;
+    return YES;
+}
+
+NSString *HTShareLog(void) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    return [NSString stringWithFormat:@"Xem chung: %@, file của app này: %@, file của %@: %@, đọc được %lu khách\n", HTSharing() ? @"bật" : @"tắt",
+            [fm fileExistsAtPath:HTListFile(kMe).path] ? @"có" : @"KHÔNG", HTOtherApp,
+            [fm fileExistsAtPath:HTListFile(kOther).path] ? @"có" : @"KHÔNG", (unsigned long)HTShareOther().count];
+}

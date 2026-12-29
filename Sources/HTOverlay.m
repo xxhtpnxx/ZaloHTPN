@@ -1,6 +1,7 @@
 #import "HTUI.h"
 #import "HTIsland.h"
 #import "HTParser.h"
+#import "HTShare.h"
 #import "HTPhoneScan.h"
 #import <LocalAuthentication/LocalAuthentication.h>
 
@@ -37,6 +38,7 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
 - (void)enteredBackground;
 - (void)enteringForeground;
 - (void)becameActive;
+- (void)takeRequest;
 @end
 
 @implementation HTRootViewController {
@@ -450,6 +452,7 @@ static HTCustomer *HTCurrent(int64_t rowID) {
     BOOL changed = ![chat isEqualToString:_chatState];
     if (changed) {
         _chatState = chat;
+        HTShareExport();
         _match = t ? HTExactMatch(t, [HTStore.shared allCustomers:nil] ?: @[]) : nil;
         if (_match && t.title.length && ![t.title isEqualToString:_match.threadTitle]) [HTStore.shared setThreadTitle:t.title for:_match];
         BOOL muted = !_match && HTIsSkipped(t);
@@ -496,6 +499,30 @@ static HTCustomer *HTCurrent(int64_t rowID) {
     _needsUnlock = NO;
     [self presentViewController:nav animated:YES completion:nil];
     [self.view.window makeKeyWindow]; // cần để bàn phím nhập vào cửa sổ này
+}
+
+/// App kia vừa nhờ mở chat hoặc thẻ của một khách.
+- (void)takeRequest {
+    int64_t rowID = 0;
+    BOOL card = NO;
+    if (!HTShareTakeRequest(&rowID, &card)) return;
+    void (^go)(void) = ^{
+        HTCustomer *c = HTCurrent(rowID);
+        if (!c) { HTShowError(self, @"Khách này không còn trong danh sách", nil); return; }
+        if (!card) { HTOpenChatInScene(c, self.view.window.windowScene); return; }
+        [self authenticate:^(BOOL ok) {
+            if (ok && !self.presentedViewController) [self showCard:[[HTEditViewController alloc] initWithCustomer:c]];
+        }];
+    };
+    // App vừa mở từ đầu thì chờ giao diện sẵn sàng.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((HTJustLaunched() ? 3 : 0.6) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        // Đang mở thẻ khách để sửa dở thì không tự đóng, tránh mất nội dung.
+        UINavigationController *nav = (id)self.presentedViewController;
+        if (!nav) { go(); return; }
+        BOOL list = [nav isKindOfClass:UINavigationController.class] && [nav.topViewController isKindOfClass:HTListViewController.class];
+        if (list || [nav isKindOfClass:HTSheet.class])
+            [nav dismissViewControllerAnimated:NO completion:go];
+    });
 }
 
 - (void)closed {
@@ -611,8 +638,10 @@ __attribute__((constructor)) static void HTInit(void) {
         [nc addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:main usingBlock:^(NSNotification *n) {
             [HTOverlayWindow install];
             [root() becameActive];
+            [root() takeRequest];
         }];
         [nc addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:main usingBlock:^(NSNotification *n) {
+            HTShareExport();
             [root() enteredBackground];
         }];
         [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:main usingBlock:^(NSNotification *n) {

@@ -53,3 +53,9 @@ Danh sách "Không phải khách" chỉ nằm trong máy, không đi kèm file s
 - Mục **Đang theo** không gồm khách mang nhãn **Đã chốt**; bấm nhãn đó để xem, tìm kiếm vẫn ra. Nhấn giữ một nhãn để bật tắt **Ẩn khỏi Đang theo**.
 - Chạm nhãn ở góc khung để chuyển khách sang nhãn khác, có Hoàn tác.
 - Nút bảng màu có **Bộ màu có sẵn**, đổi cả phần trên, nền và khung bằng một lần bấm. Nút ⋯ chuyển màu cam khi nên sao lưu.
+
+## Xem chung với Messenger
+
+Mỗi app giữ dữ liệu riêng và chép một bản danh sách (tên, SĐT, địa chỉ, ghi chú, nhãn, ảnh đại diện nhỏ) ra `/var/jb/var/mobile/Documents/HTPN-Chung`
+để app kia hiện chung. Bản chép **không có mật khẩu**, app khác có quyền jailbreak cũng đọc được; tắt ở **⋯ → Xem chung với Messenger** thì bản chép bị xóa.
+Khách của app kia chỉ xem, gọi và mở chat; muốn sửa thì chọn "Sửa bên…" để chuyển sang app đó.

@@ -1,6 +1,7 @@
 #import "HTUI.h"
 #import "HTBackup.h"
 #import "HTParser.h"
+#import "HTShare.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 static NSString *const kLockOffKey = @"ZaloHTPN.lockOff";
@@ -70,6 +71,8 @@ static NSString *HTShortWhen(NSDate *date) {
 @interface HTCustomerCell : UITableViewCell
 @property (nonatomic, copy) void (^onChat)(void);
 @property (nonatomic, copy) void (^onLabel)(int64_t labelID);
+/// Danh sách gộp: ghi rõ khách bên nào, ghi chú nằm riêng một hàng.
+@property (nonatomic) BOOL tagged;
 - (void)show:(HTCustomer *)c date:(NSDate *)date;
 @end
 
@@ -78,6 +81,9 @@ static NSString *HTShortWhen(NSDate *date) {
     UIImageView *_photo, *_dot;
     UILabel *_name, *_note, *_corner;
     UIButton *_chat, *_phone, *_pick;
+    UIStackView *_text, *_under;
+    UIView *_tagBox;
+    UILabel *_tag;
     NSString *_number;
     NSString *_file;
 }
@@ -135,6 +141,22 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         under.spacing = 7;
         UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[top, under]];
         text.axis = UILayoutConstraintAxisVertical;
+        _text = text;
+        _under = under;
+        _tag = [UILabel new];
+        _tag.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+        _tag.textColor = UIColor.whiteColor;
+        _tag.textAlignment = NSTextAlignmentCenter;
+        _tag.clipsToBounds = YES;
+        _tag.layer.cornerRadius = 5;
+        _tag.translatesAutoresizingMaskIntoConstraints = NO;
+        _tagBox = [UIView new];
+        [_tagBox addSubview:_tag];
+        [NSLayoutConstraint activateConstraints:@[
+            [_tag.leadingAnchor constraintEqualToAnchor:_tagBox.leadingAnchor], [_tag.centerYAnchor constraintEqualToAnchor:_tagBox.centerYAnchor],
+            [_tag.widthAnchor constraintEqualToConstant:44], [_tag.heightAnchor constraintEqualToConstant:19],
+            [_tagBox.widthAnchor constraintGreaterThanOrEqualToConstant:44], [_tagBox.heightAnchor constraintEqualToConstant:32],
+        ]];
         UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_photo, text]];
         row.spacing = 10;
         row.alignment = UIStackViewAlignmentCenter;
@@ -172,6 +194,19 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _card.backgroundColor = HTFrameInk(highlighted ? HTInkPressed : HTInkFill);
 }
 
+- (void)setTagged:(BOOL)tagged {
+    if (tagged == _tagged) return;
+    _tagged = tagged;
+    if (tagged) {
+        [_text insertArrangedSubview:_note atIndex:1];
+        [_under insertArrangedSubview:_tagBox atIndex:0];
+        [_text setCustomSpacing:4 afterView:_note];
+    } else {
+        [_tagBox removeFromSuperview];
+        [_under insertArrangedSubview:_note atIndex:0];
+    }
+}
+
 - (void)call { HTCall(_number); }
 
 - (void)chat { if (self.onChat) self.onChat(); }
@@ -182,7 +217,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _photo.backgroundColor = HTFrameInk(HTInkPhoto);
     _name.textColor = HTFrameInk(HTInkName);
     _corner.textColor = _photo.tintColor = HTFrameInk(HTInkDetail);
-    HTLabel *label = [HTStore.shared labelWithID:c.labelID];
+    HTLabel *label = c.foreignLabel ?: [HTStore.shared labelWithID:c.labelID];
     _dot.image = [[UIImage systemImageNamed:@"circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:7]]
         imageWithTintColor:HTColor(label.rgb) renderingMode:UIImageRenderingModeAlwaysOriginal];
     _name.text = c.name.length ? c.name : c.phone;
@@ -222,6 +257,18 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _phone.tintColor = HTFrameInk(HTInkCall);
     _phone.hidden = !c.phone.length || !self.onChat;
     _phone.accessibilityLabel = [@"Gọi " stringByAppendingString:c.phone];
+
+    if (_tagged) {
+        BOOL zalo = HTIsZalo != (c.foreignLabel != nil);
+        UIColor *brand = HTColor(zalo ? 0x0B63E5 : 0x7A35E0);
+        _tag.text = zalo ? @"Zalo" : @"Mess";
+        _tag.backgroundColor = brand;
+        _phone.backgroundColor = HTColor(0x23794A);
+        _phone.tintColor = UIColor.whiteColor;
+        if (linked) { _chat.backgroundColor = brand; _chat.tintColor = UIColor.whiteColor; }
+        if (c.foreignLabel && !linked) _chat.hidden = YES;
+        _name.accessibilityLabel = [NSString stringWithFormat:@"%@, khách %@", _name.text, zalo ? @"Zalo" : @"Messenger"];
+    } else _name.accessibilityLabel = nil;
 
     // Ưu tiên ảnh đại diện (tròn); chưa có thì dùng ảnh đầu tiên trong thẻ (bo góc).
     _file = c.avatar.length ? c.avatar : c.photos.firstObject;
@@ -286,6 +333,9 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 
 @implementation HTListViewController {
     NSArray<HTCustomer *> *_all;
+    NSArray<HTCustomer *> *_mine; // chỉ của app này
+    BOOL _merged;                 // đang gộp với app kia
+    UISegmentedControl *_source;  // Cả hai, Mess, Zalo
     NSArray<HTCustomer *> *_shown;
     int64_t _filter; // -1 = tất cả
     UISearchController *_search;
@@ -346,6 +396,8 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     _chips.selectedID = _filter;
     _chips.onPick = ^(int64_t labelID) { [weakSelf applyFilter:labelID]; };
     _chips.onChange = ^{ [weakSelf reload]; };
+    // Vừa từ app kia quay lại thì đọc bản mới nhất.
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(cameBack) name:UIApplicationDidBecomeActiveNotification object:nil];
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.tableView.tableHeaderView = [self header];
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
@@ -414,6 +466,13 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     pair.spacing = _bar.spacing = 8;
     pair.distribution = _bar.distribution = UIStackViewDistributionFillEqually;
     [box addSubview:_bar];
+    _source = [[UISegmentedControl alloc] initWithItems:@[@"Cả hai", @"Mess", @"Zalo"]];
+    _source.selectedSegmentIndex = 0;
+    _source.hidden = YES;
+    NSDictionary *font = @{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightMedium]};
+    [_source setTitleTextAttributes:font forState:UIControlStateNormal];
+    [_source addTarget:self action:@selector(refresh) forControlEvents:UIControlEventValueChanged];
+    [box addSubview:_source];
     return box;
 }
 
@@ -426,11 +485,13 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 - (void)layoutHeader {
     CGFloat w = self.tableView.bounds.size.width, grid = _chips.gridHeight;
     if (!_bar || w < 100) return;
-    CGFloat height = grid + 38 + 12 + 8;
+    CGFloat first = _merged ? 46 : 0, height = first + grid + 38 + 12 + 8;
+    _source.hidden = !_merged;
+    _source.frame = CGRectMake(10, 2, w - 20, 36);
     BOOL changed = fabs(_top.frame.size.height - height) > 0.5 || fabs(_top.frame.size.width - w) > 0.5;
     if (changed) _top.frame = CGRectMake(0, 0, w, height);
-    _chips.frame = CGRectMake(0, 0, w, grid);
-    _bar.frame = CGRectMake(10, grid, w - 20, 38);
+    _chips.frame = CGRectMake(0, first, w, grid);
+    _bar.frame = CGRectMake(10, first + grid, w - 20, 38);
     _clip.frame = CGRectMake(0, height - 8, w, 8);
     _edge.frame = CGRectMake(0, 0, w, 40);
     if (changed) self.tableView.tableHeaderView = _top; // gán lại để bảng nhận chiều cao mới
@@ -646,7 +707,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     NSDate *last = [HTStore.shared lastBackup];
     UIAction *backup = [UIAction actionWithTitle:@"Sao lưu" image:[UIImage systemImageNamed:@"externaldrive.badge.plus"]
                                       identifier:nil handler:^(__kindof UIAction *a) { [weakSelf backup]; }];
-    backup.subtitle = [HTStore.shared backupIsDue:_all ?: @[]] ? @"Nên sao lưu lại" : last ? [@"Lần cuối: " stringByAppendingString:HTWhen(last)] : @"Chưa sao lưu lần nào";
+    backup.subtitle = [HTStore.shared backupIsDue:_mine ?: @[]] ? @"Nên sao lưu lại" : last ? [@"Lần cuối: " stringByAppendingString:HTWhen(last)] : @"Chưa sao lưu lần nào";
     UIAction *restore = [UIAction actionWithTitle:@"Khôi phục" image:[UIImage systemImageNamed:@"arrow.counterclockwise"]
                                        identifier:nil handler:^(__kindof UIAction *a) { [weakSelf chooseBackup]; }];
     UIAction *csv = [UIAction actionWithTitle:@"Xuất CSV (Excel)" image:[UIImage systemImageNamed:@"square.and.arrow.up"]
@@ -684,14 +745,22 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     }];
     NSUInteger hiddenCount = HTSkippedChats().count;
     if (hiddenCount) skipped.subtitle = [NSString stringWithFormat:@"%lu chat đang ẩn nút", (unsigned long)hiddenCount];
-    UIMenu *chats = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[groups, skipped]];
+    UIAction *share = [UIAction actionWithTitle:[@"Xem chung với " stringByAppendingString:HTOtherApp] image:[UIImage systemImageNamed:@"rectangle.stack.person.crop"]
+                                     identifier:nil handler:^(__kindof UIAction *a) {
+        HTSetSharing(!HTSharing());
+        [weakSelf rebuildMenu];
+        [weakSelf reload];
+    }];
+    share.state = HTSharing() ? UIMenuElementStateOn : UIMenuElementStateOff;
+    if (HTSharing() && !HTShareOther()) share.subtitle = [NSString stringWithFormat:@"Mở %@ bản mới một lần để có danh sách", HTOtherApp];
+    UIMenu *chats = [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[share, groups, skipped]];
     UIAction *diag = [UIAction actionWithTitle:@"Copy thông tin chẩn đoán" image:[UIImage systemImageNamed:@"stethoscope"]
                                     identifier:nil handler:^(__kindof UIAction *a) { [weakSelf copyDiagnostics]; }];
     _moreItem.menu = [UIMenu menuWithChildren:@[[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[backup, restore]], csv, lock, where, chats, diag]];
 }
 
 - (void)copyDiagnostics {
-    UIPasteboard.generalPasteboard.string = [HTThread diagnosticsInScene:self.view.window.windowScene];
+    UIPasteboard.generalPasteboard.string = [[HTThread diagnosticsInScene:self.view.window.windowScene] stringByAppendingFormat:@"\n%@", HTShareLog()];
     HTShowError(self, @"Đã copy. Dán gửi cho người làm tweak; nội dung chỉ có tên class, không có tên khách hay tin nhắn.", nil);
 }
 
@@ -700,11 +769,17 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     [self refresh];
 }
 
+- (void)cameBack { if (self.viewIfLoaded.window && !self.presentedViewController) [self reload]; }
+
 - (void)reload {
     NSError *error;
     NSArray *all = [HTStore.shared allCustomers:&error];
-    if (all) _all = all;
+    if (all) _mine = all;
     else HTShowError(self, @"Không đọc được danh sách khách", error);
+    NSArray *other = self.onPick ? nil : HTShareOther();
+    _merged = other != nil;
+    _all = other.count ? [_mine ?: @[] arrayByAddingObjectsFromArray:other] : _mine;
+    HTShareExport();
     [self refresh];
 }
 
@@ -714,12 +789,16 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     NSDate *from = NSDate.distantPast, *to = NSDate.distantFuture;
     if (_period != HTPeriodAll) HTPeriodRange(_period, &from, &to);
     NSMutableDictionary<NSNumber *, NSNumber *> *counts = [NSMutableDictionary dictionary]; // -1 = đang theo
+    NSInteger source = _merged ? _source.selectedSegmentIndex : 0;
+    __block struct { NSInteger n[2]; } apps = {{0, 0}};
     // Đang theo: bỏ khách đã chốt. Khi tìm kiếm hoặc chọn khách để gắn chat thì vẫn hiện đủ.
     BOOL everyone = query.length || self.onPick;
     _shown = [_all filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(HTCustomer *c, NSDictionary *b) {
         NSDate *date = [self dateOf:c];
         if ([date compare:from] == NSOrderedAscending || [date compare:to] != NSOrderedAscending) return NO;
-        BOOL hidden = HTLabelHidden(c.labelID);
+        BOOL hidden = HTLabelHidden(c.labelID), zalo = HTIsZalo != (c.foreignLabel != nil);
+        if (!hidden) apps.n[zalo]++;
+        if (source && zalo != (source == 2)) return NO;
         counts[@(c.labelID)] = @(counts[@(c.labelID)].integerValue + 1);
         if (!hidden) counts[@(-1)] = @(counts[@(-1)].integerValue + 1);
         if (filter >= 0 ? c.labelID != filter : hidden && !everyone) return NO;
@@ -733,9 +812,14 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     }];
     [self rebuildWhen];
     _chips.counts = counts;
+    if (_merged) {
+        [_source setTitle:[NSString stringWithFormat:@"Cả hai  %ld", (long)(apps.n[0] + apps.n[1])] forSegmentAtIndex:0];
+        [_source setTitle:[NSString stringWithFormat:@"Mess  %ld", (long)apps.n[0]] forSegmentAtIndex:1];
+        [_source setTitle:[NSString stringWithFormat:@"Zalo  %ld", (long)apps.n[1]] forSegmentAtIndex:2];
+    }
     [self layoutHeader];
     // Lâu chưa sao lưu thì nút ⋯ chuyển màu cam.
-    _moreItem.tintColor = [HTStore.shared backupIsDue:_all] ? UIColor.systemOrangeColor : nil;
+    _moreItem.tintColor = [HTStore.shared backupIsDue:_mine] ? UIColor.systemOrangeColor : nil;
     _empty.text = _all.count ? _period != HTPeriodAll ? @"Không có khách nào khớp.\nThử đổi khoảng thời gian về Mọi lúc." : query.length ? @"Không có khách nào khớp" : filter < 0 ? @"Không còn khách nào đang theo.\nBấm các nhãn ở trên để xem khách đã ẩn." : @"Chưa có khách nào ở nhãn này" : @"Chưa có khách nào.\nBấm + để thêm khách đầu tiên.";
     self.tableView.backgroundView = _shown.count ? nil : _empty;
     [self.tableView reloadData];
@@ -918,7 +1002,8 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     HTCustomer *c = _shown[indexPath.row];
     __weak typeof(self) weakSelf = self;
     cell.onChat = self.onPick ? nil : ^{ [weakSelf chatFor:c]; };
-    cell.onLabel = self.onPick ? nil : ^(int64_t labelID) { [weakSelf move:c to:labelID]; };
+    cell.tagged = _merged;
+    cell.onLabel = self.onPick || c.foreignLabel ? nil : ^(int64_t labelID) { [weakSelf move:c to:labelID]; };
     [cell show:c date:[self dateOf:c]];
     return cell;
 }
@@ -938,7 +1023,27 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     });
 }
 
+/// Khách của app kia: xem nhanh; sửa thì chuyển sang app đó.
+- (void)peek:(HTCustomer *)c {
+    NSMutableArray *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"Khách bên %@ · %@", HTOtherApp, c.foreignLabel.name]];
+    for (NSString *s in @[c.phone, c.address, c.note]) if (s.length) [lines addObject:s];
+    HTSheet *sheet = [[HTSheet alloc] initWithName:c.name.length ? c.name : c.phone detail:[lines componentsJoinedByString:@"\n"]];
+    NSMutableArray *primary = [NSMutableArray array], *small = [NSMutableArray array];
+    if (c.threadTitle.length) [primary addObject:[HTSheetItem title:@"Mở chat" symbol:@"message.fill" rgb:HTIsZalo ? 0x7A35E0 : 0x0B63E5 action:^{ HTShareOpen(c, NO, self); }]];
+    if (c.phone.length) {
+        [primary addObject:[HTSheetItem title:@"Gọi" symbol:@"phone.fill" rgb:0x23794A action:^{ HTCall(c.phone); }]];
+        [small addObject:[HTSheetItem title:@"Copy SĐT" symbol:@"doc.on.doc" rgb:0x6B6775 action:^{ UIPasteboard.generalPasteboard.string = c.phone; }]];
+    }
+    [small addObject:[HTSheetItem title:[@"Sửa bên " stringByAppendingString:HTIsZalo ? @"Mess" : @"Zalo"] symbol:@"pencil" rgb:0xB3640A action:^{ HTShareOpen(c, YES, self); }]];
+    sheet.primary = primary;
+    sheet.small = small;
+    __weak HTSheet *weakSheet = sheet;
+    if (c.avatar.length) HTPhotoLoad(c.avatar, 260, ^(UIImage *image) { if (image) weakSheet.avatar = image; });
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)chatFor:(HTCustomer *)c {
+    if (c.foreignLabel) { HTShareOpen(c, NO, self); return; }
     if (c.threadKey.length || c.threadTitle.length) { HTOpenChat(c, self); return; }
     UIWindowScene *scene = self.view.window.windowScene;
     HTThread *thread = [HTThread currentInScene:scene];
@@ -959,6 +1064,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     HTCustomer *c = _shown[indexPath.row];
     if (self.onPick) { self.onPick(c); return; }
+    if (c.foreignLabel) { [self peek:c]; return; }
     [self.navigationController pushViewController:[[HTEditViewController alloc] initWithCustomer:c] animated:YES];
 }
 

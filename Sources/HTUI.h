@@ -152,6 +152,8 @@ void HTSetLabelHidden(int64_t labelID, BOOL hidden);
 
 /// Đóng màn hình khách hàng rồi mở cuộc trò chuyện đã gắn với khách.
 void HTOpenChat(HTCustomer *customer, UIViewController *from);
+/// Như trên khi không có màn hình khách hàng nào đang mở.
+void HTOpenChatInScene(HTCustomer *customer, UIWindowScene *scene);
 /// Kết quả từng kiểu link ở lần mở gần nhất, không chứa mã chat.
 NSString *HTOpenChatLog(void);
 
