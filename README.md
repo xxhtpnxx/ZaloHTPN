@@ -4,7 +4,7 @@ Tweak iOS rootless (arm64, iOS 15 trở lên) giúp quản lý khách hàng ngay
 
 - Mở chat rồi bấm nút nổi: ra đúng thẻ khách, hoặc tạo thẻ mới với tên và ảnh đại diện có sẵn
 - Tự nhận SĐT từ hồ sơ Zalo hoặc tin nhắn khách gửi
-- Nhãn, ghi chú, ảnh, tìm kiếm, công tắc sáng tối, khóa Face ID
+- Nhãn, ghi chú, ảnh, tìm kiếm, công tắc sáng tối, chọn màu nền, khóa Face ID
 - Nút **Mở chat** ở từng khách
 - Sao lưu và khôi phục bằng file `.zalohtpn`, xuất CSV
 

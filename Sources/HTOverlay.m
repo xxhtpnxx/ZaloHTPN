@@ -22,12 +22,7 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
 @implementation HTNavigationController
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // Zalo có thể đặt màu chung cho mọi thanh tiêu đề; đặt lại để chữ và nút luôn đọc được.
-    UINavigationBarAppearance *look = [UINavigationBarAppearance new];
-    [look configureWithDefaultBackground];
-    look.titleTextAttributes = @{NSForegroundColorAttributeName: UIColor.labelColor};
-    self.navigationBar.standardAppearance = self.navigationBar.compactAppearance = self.navigationBar.scrollEdgeAppearance = look;
-    self.navigationBar.tintColor = UIColor.systemBlueColor;
+    HTApplyLook(self); // cũng tránh màu chung mà app chủ đặt cho mọi thanh tiêu đề
 }
 
 - (void)viewDidDisappear:(BOOL)animated {
@@ -312,7 +307,7 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     if (!_cover) {
         _cover = [[UIView alloc] initWithFrame:w.bounds];
         _cover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        _cover.backgroundColor = UIColor.systemBackgroundColor;
+        _cover.backgroundColor = HTBackground(NO);
         _cover.accessibilityViewIsModal = YES;
         UIButton *unlock = [UIButton buttonWithType:UIButtonTypeSystem];
         UIButtonConfiguration *cfg = UIButtonConfiguration.tintedButtonConfiguration;

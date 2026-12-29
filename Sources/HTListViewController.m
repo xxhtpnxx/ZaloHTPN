@@ -68,6 +68,7 @@ static NSString *HTWhen(NSDate *date) {
 
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuse {
     if ((self = [super initWithStyle:style reuseIdentifier:reuse])) {
+        self.backgroundColor = UIColor.clearColor; // để lộ màu nền đã chọn
         _photo = [UIImageView new];
         _photo.clipsToBounds = YES;
         _photo.backgroundColor = UIColor.tertiarySystemFillColor;
@@ -192,6 +193,7 @@ static NSString *HTWhen(NSDate *date) {
     HTChipBar *_chips;
     UILabel *_count;
     UISwitch *_dark;
+    UIButton *_palette;
     UIButton *_remind;
     UILabel *_empty;
 }
@@ -271,23 +273,62 @@ static NSString *HTWhen(NSDate *date) {
     _remind = [UIButton buttonWithConfiguration:remind primaryAction:nil];
     [_remind addTarget:self action:@selector(backup) forControlEvents:UIControlEventTouchUpInside];
     _remind.hidden = YES;
+    _palette = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_palette setImage:[UIImage systemImageNamed:@"paintpalette"] forState:UIControlStateNormal];
+    _palette.accessibilityLabel = @"Chọn màu nền";
+    _palette.showsMenuAsPrimaryAction = YES;
+    [NSLayoutConstraint activateConstraints:@[[_palette.widthAnchor constraintEqualToConstant:40], [_palette.heightAnchor constraintEqualToConstant:40]]];
     UIView *space = [UIView new];
     [space setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_count, _remind, space, sun, _dark, moon]];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_count, _remind, space, _palette, sun, _dark, moon]];
     row.spacing = 8;
     row.alignment = UIStackViewAlignmentCenter;
-    row.frame = CGRectMake(16, HTChipBarHeight, 288, 36);
-    row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
     [box addSubview:row];
+    // Bảng có lúc rộng bằng 0 khi vừa tạo, nên mép phải để dưới mức bắt buộc.
+    NSLayoutConstraint *right = [row.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-16];
+    right.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[
+        right,
+        [row.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:16],
+        [row.topAnchor constraintEqualToAnchor:box.topAnchor constant:HTChipBarHeight - 2],
+        [row.heightAnchor constraintEqualToConstant:40],
+    ]];
     return box;
 }
 
-- (void)toggleDark { HTSetDark(_dark.on, self.view.window); }
+- (void)toggleDark {
+    HTSetDark(_dark.on, self.view.window);
+    [self rebuildPalette];
+}
+
+- (void)rebuildPalette {
+    __weak typeof(self) weakSelf = self;
+    UITraitCollection *traits = [UITraitCollection traitCollectionWithUserInterfaceStyle:_dark.on ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSInteger i = 0; i < HTToneCount; i++) {
+        UIAction *a = [UIAction actionWithTitle:HTToneName(i) image:HTToneSwatch(i, traits) identifier:nil handler:^(__kindof UIAction *x) {
+            HTSetTone(i);
+            [weakSelf applyTone];
+            [weakSelf rebuildPalette];
+        }];
+        a.state = i == HTTone() ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [items addObject:a];
+    }
+    _palette.menu = [UIMenu menuWithTitle:@"Màu nền" children:items];
+}
+
+- (void)applyTone {
+    self.tableView.backgroundColor = HTBackground(NO);
+    if (self.navigationController) HTApplyLook(self.navigationController);
+}
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     UIUserInterfaceStyle style = HTStyle() ?: UITraitCollection.currentTraitCollection.userInterfaceStyle;
     _dark.on = style == UIUserInterfaceStyleDark;
+    [self rebuildPalette];
+    [self applyTone];
     [_chips reload]; // nhãn có thể vừa đổi trong thẻ khách
     [self reload];
 }

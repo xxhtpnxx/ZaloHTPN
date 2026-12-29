@@ -533,6 +533,7 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    self.tableView.backgroundColor = HTBackground(YES);
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Hủy" style:UIBarButtonItemStylePlain
                                                                             target:self action:@selector(cancel)];
@@ -655,6 +656,10 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
     if (section == 0) return self.notice;
     return rows == _labelRows ? @"Nhãn" : rows == _infoRows ? @"Số điện thoại" : rows == _photoRows ? @"Ảnh" : rows == _addressRows ? @"Địa chỉ" :
            rows == _noteRows ? @"Ghi chú, nhu cầu khách" : rows.firstObject == _threadCell ? @"Đoạn chat" : nil;
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell forRowAtIndexPath:(NSIndexPath *)indexPath {
+    cell.backgroundColor = HTCard();
 }
 
 - (void)textViewDidChange:(UITextView *)textView {

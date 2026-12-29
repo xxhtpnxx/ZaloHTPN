@@ -14,6 +14,21 @@ UIUserInterfaceStyle HTStyle(void);
 void HTSetDark(BOOL dark, UIWindow *_Nullable window);
 void HTCall(NSString *phone);
 
+#pragma mark - Màu nền
+
+extern const NSInteger HTToneCount;
+NSString *HTToneName(NSInteger tone);
+NSInteger HTTone(void);
+void HTSetTone(NSInteger tone);
+/// Ô màu nhỏ để hiện trong menu, theo chế độ sáng hoặc tối đang dùng.
+UIImage *HTToneSwatch(NSInteger tone, UITraitCollection *traits);
+/// Nền màn hình; grouped cho màn hình có các khối (thẻ khách).
+UIColor *HTBackground(BOOL grouped);
+/// Nền của khối nằm trên nền grouped.
+UIColor *HTCard(void);
+/// Áp màu nền cho thanh tiêu đề.
+void HTApplyLook(UINavigationController *nav);
+
 #pragma mark - Ảnh
 
 /// Thu nhỏ, lưu thành JPEG (bỏ GPS), trả về tên file. Nhận NSData hoặc UIImage; NSError được trả lại
