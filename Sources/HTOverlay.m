@@ -1,4 +1,5 @@
 #import "HTUI.h"
+#import "HTIsland.h"
 #import "HTParser.h"
 #import "HTPhoneScan.h"
 #import <LocalAuthentication/LocalAuthentication.h>
@@ -43,6 +44,7 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     UIView *_cover;
     __weak UIWindow *_previousKey;
     NSString *_buttonState;
+    HTIsland *_island;
     BOOL _inChat, _dragging;
     NSUInteger _tick;
     BOOL _authenticating;
@@ -66,7 +68,15 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     _button.accessibilityLabel = @"Khách hàng";
     [_button addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
     [_button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
+    UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(hold:)];
     [self.view addSubview:_button];
+    _island = [HTIsland new];
+    _island.accessibilityLabel = @"Khách hàng";
+    _island.accessibilityHint = @"Nhấn giữ để mở danh sách khách";
+    [_island addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
+    [_island addGestureRecognizer:hold];
+    [_island showImage:_button.configuration.image color:UIColor.systemBlueColor];
+    [self.view addSubview:_island];
 }
 
 /// Vùng cho phép của tâm nút.
@@ -89,9 +99,28 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self chooseButton];
     if (_dragging) return;
     _button.bounds = CGRectMake(0, 0, kSize, kSize);
     _button.center = [self home];
+}
+
+/// Có đảo và đang bật thì dùng nút ở đảo, cố định cho mọi màn hình; không thì dùng nút nổi kéo được.
+- (void)chooseButton {
+    UIWindow *w = self.view.window;
+    BOOL island = HTIslandEnabled() && HTHasIsland(w);
+    _island.hidden = !island;
+    _button.hidden = island;
+    if (island) [_island placeInWidth:self.view.bounds.size.width safeTop:w.safeAreaInsets.top];
+}
+
+/// Nhấn giữ: vào thẳng danh sách khách, kể cả khi đang ở trong chat đã có thẻ.
+- (void)hold:(UILongPressGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateBegan || self.presentedViewController) return;
+    [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+    [self authenticate:^(BOOL ok) {
+        if (ok && !self.presentedViewController) [self showCard:nil];
+    }];
 }
 
 - (void)setInChat:(BOOL)inChat {
@@ -259,6 +288,7 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     if (self.presentedViewController || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     HTThread *t = [HTThread currentInScene:self.view.window.windowScene];
     [self setInChat:t != nil];
+    if (_button.hidden != (HTIslandEnabled() && HTHasIsland(self.view.window))) [self chooseButton]; // vừa đổi trong cài đặt
     if (_tick++ % 2 == 0) [HTPhoneScan scanVisible:t scene:self.view.window.windowScene]; // cộng dồn khi người dùng cuộn chat
     BOOL phone = ({ HTSender f = [HTPhoneScan phonesIn:t].firstObject.sender; f == HTSenderCustomer || f == HTSenderProfile; });
     NSString *state = [NSString stringWithFormat:@"%d|%lu|%@|%@|%@", phone, (unsigned long)HTStore.shared.revision, t.key ?: @"-", t.title ?: @"-", t.link ?: @"-"];
@@ -273,7 +303,9 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     cfg.image = [UIImage systemImageNamed:remind ? @"phone.fill.badge.plus" : c ? @"person.crop.circle.badge.checkmark" : t ? @"person.crop.circle.badge.plus" : @"person.text.rectangle"];
     cfg.baseBackgroundColor = c ? HTColor([HTStore.shared labelWithID:c.labelID].rgb) : UIColor.systemBlueColor;
     _button.configuration = cfg;
+    [_island showImage:cfg.image color:remind ? UIColor.systemGreenColor : cfg.baseBackgroundColor];
     _button.accessibilityLabel = remind ? @"Đã thấy số điện thoại khách gửi, mở thẻ" : c ? @"Mở thẻ khách của chat này" : t ? @"Thêm khách từ chat này" : @"Khách hàng";
+    _island.accessibilityLabel = _button.accessibilityLabel;
 }
 
 - (void)showCard:(HTEditViewController *)card {

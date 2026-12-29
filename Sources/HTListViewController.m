@@ -384,9 +384,15 @@ static NSString *HTShortWhen(NSDate *date) {
         [weakSelf rebuildMenu];
     }];
     lock.state = HTLockEnabled() ? UIMenuElementStateOn : UIMenuElementStateOff;
+    UIAction *island = [UIAction actionWithTitle:@"Nút ở Dynamic Island" image:[UIImage systemImageNamed:@"capsule.fill"]
+                                      identifier:nil handler:^(__kindof UIAction *a) {
+        HTSetIslandEnabled(!HTIslandEnabled());
+        [weakSelf rebuildMenu];
+    }];
+    island.state = HTIslandEnabled() ? UIMenuElementStateOn : UIMenuElementStateOff;
     UIAction *diag = [UIAction actionWithTitle:@"Copy thông tin chẩn đoán" image:[UIImage systemImageNamed:@"stethoscope"]
                                     identifier:nil handler:^(__kindof UIAction *a) { [weakSelf copyDiagnostics]; }];
-    _moreItem.menu = [UIMenu menuWithChildren:@[[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[backup, restore]], csv, lock, diag]];
+    _moreItem.menu = [UIMenu menuWithChildren:@[[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[backup, restore]], csv, lock, island, diag]];
 }
 
 - (void)copyDiagnostics {

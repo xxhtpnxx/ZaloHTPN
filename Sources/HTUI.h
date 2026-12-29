@@ -12,6 +12,11 @@ void HTSetLockEnabled(BOOL enabled);
 /// Sáng hoặc tối theo lựa chọn của người dùng; chưa chọn thì theo máy.
 UIUserInterfaceStyle HTStyle(void);
 void HTSetDark(BOOL dark, UIWindow *_Nullable window);
+/// Nút ôm quanh Dynamic Island (mặc định) hay nút nổi kéo được.
+BOOL HTIslandEnabled(void);
+void HTSetIslandEnabled(BOOL enabled);
+/// Máy này có Dynamic Island không.
+BOOL HTHasIsland(UIWindow *_Nullable window);
 void HTCall(NSString *phone);
 /// "Hôm nay 08:12", "Hôm qua 21:40", "25/12 14:05".
 NSString *HTWhen(NSDate *date);

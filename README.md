@@ -27,3 +27,8 @@ restore máy thì mất**, nên thỉnh thoảng hãy gửi thêm một bản l�
 
 Theo thứ tự: tin đang hiện trên màn hình, kho tin nhắn mà app đã lưu trong máy (đọc trên bản sao tạm rồi xóa ngay), cuối cùng là tự
 cuộn đoạn chat phía sau thẻ. Tất cả chạy trong máy; chỉ giữ lại số điện thoại, trong bộ nhớ, cho tới khi tắt app.
+
+## Nút mở
+
+Máy có Dynamic Island: viền màu quanh đảo và biểu tượng nhỏ ngay dưới, cố định ở mọi màn hình. Chạm để mở thẻ của chat đang xem,
+nhấn giữ để vào thẳng danh sách khách. Muốn dùng nút nổi kéo được như trước: danh sách khách → **⋯ → Nút ở Dynamic Island**.
