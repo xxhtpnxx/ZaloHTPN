@@ -279,18 +279,37 @@ static NSString *Report(UIWindowScene *scene) {
 - (BOOL)_canAffectStatusBarAppearance { return NO; } // để Zalo tự quyết định thanh trạng thái
 @end
 
+static ZPWindow *gWindow;
+
+/// Chạy mỗi giây: tạo nút nếu chưa có, và đưa nút lên lại nếu bị Zalo ẩn, che hoặc đổi scene.
+static void Ensure(void) {
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if (![s isKindOfClass:UIWindowScene.class]) continue;
+        if (!scene || s.activationState == UISceneActivationStateForegroundActive) scene = (UIWindowScene *)s;
+    }
+    if (!scene) return;
+    BOOL first = !gWindow;
+    if (first) {
+        gWindow = [[ZPWindow alloc] initWithWindowScene:scene];
+        gWindow.frame = scene.coordinateSpace.bounds;
+        gWindow.windowLevel = UIWindowLevelAlert + 100;
+        gWindow.rootViewController = [ZPRoot new];
+    }
+    if (gWindow.windowScene != scene && !gWindow.rootViewController.presentedViewController) gWindow.windowScene = scene;
+    if (gWindow.hidden) gWindow.hidden = NO;
+    if (!first) return;
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"ZaloHTPN đã chạy" message:@"Nút dò màu cam nằm ở mép phải màn hình."
+                                                       preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [gWindow.rootViewController presentViewController:a animated:YES completion:nil];
+}
+
 __attribute__((constructor)) static void Init(void) {
-    static ZPWindow *window;
-    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
-                                                usingBlock:^(NSNotification *n) {
-        if (window) return;
-        for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
-            if (![s isKindOfClass:UIWindowScene.class] || s.session.role != UIWindowSceneSessionRoleApplication) continue;
-            window = [[ZPWindow alloc] initWithWindowScene:(UIWindowScene *)s];
-            window.windowLevel = UIWindowLevelNormal + 1;
-            window.rootViewController = [ZPRoot new];
-            window.hidden = NO;
-            break;
-        }
-    }];
+    NSLog(@"[ZaloHTPN] loaded " HT_VERSION @" in %@", NSBundle.mainBundle.bundleIdentifier);
+    if ([NSBundle.mainBundle.bundlePath hasSuffix:@".appex"]) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        Ensure();
+        [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *t) { Ensure(); }];
+    });
 }
