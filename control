@@ -1,0 +1,9 @@
+Package: com.xxhtpnxx.zalohtpn
+Name: ZaloHTPN
+Version: 0.0.1
+Architecture: iphoneos-arm64
+Description: Quản lý thông tin khách hàng ngay trong Zalo (bản dò cấu trúc).
+Maintainer: xxhtpnxx
+Author: xxhtpnxx
+Section: Tweaks
+Depends: mobilesubstrate, firmware (>= 15.0)

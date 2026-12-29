@@ -1,0 +1,33 @@
+name: Build deb
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: build-${{ github.ref }}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang lld
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ZaloHTPN-deb
+          path: packages/*.deb
+          if-no-files-found: error
+
+      # Đổi Version trong file control rồi push lên main là có Release mới để DebHTPN nhận.
+      - name: Tạo Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v$(sed -n 's/^Version: //p' control)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "$TAG đã có, bỏ qua."
+          else
+            gh release create "$TAG" packages/*.deb --target "$GITHUB_SHA" --title "ZaloHTPN $TAG" \
+              --notes "Tự động build từ ${GITHUB_SHA::7}. Bản rootless, iOS 15 trở lên."
+          fi
