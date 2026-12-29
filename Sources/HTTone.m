@@ -201,6 +201,11 @@ UIColor *HTFrameInk(HTInk part) {
     uint32_t c = HTFrameRGB(HTFrame());
     BOOL dark = HTDarkRGB(c);
     uint32_t ink = dark ? 0xF6F7F9 : 0x0B0D10, tint;
+    BOOL call = part == HTInkCall || part == HTInkCallFill;
+    if (dark) tint = call ? 0x4FD388 : 0x6DB3FF;
+    else if (call) tint = HTContrast(c, 0x23894B) >= 5 ? 0x23894B : 0x17673A;
+    else tint = HTContrast(c, 0x1769D6) >= 5 ? 0x1769D6 : 0x0F55B3;
+    if (HTContrast(c, tint) < 3) tint = ink; // màu tự chọn có thể trùng màu nút
     switch (part) {
         case HTInkFill: return HTColor(c);
         case HTInkPressed: return HTColor(HTMix(c, ink, 0.09));
@@ -209,10 +214,52 @@ UIColor *HTFrameInk(HTInk part) {
         case HTInkName: return HTColor(ink);
         case HTInkNote: return HTColor(HTMix(c, ink, 0.86));
         case HTInkDetail: return HTColor(HTMix(c, ink, 0.68));
-        case HTInkCall: tint = dark ? 0x4FD388 : HTContrast(c, 0x23894B) >= 4 ? 0x23894B : 0x17673A; break;
-        case HTInkChat: tint = dark ? 0x6DB3FF : HTContrast(c, 0x1769D6) >= 4 ? 0x1769D6 : 0x0F55B3; break;
+        case HTInkCall: case HTInkChat: break;
+        case HTInkCallFill: case HTInkChatFill: return HTColor(HTMix(c, tint, dark ? 0.17 : 0.13));
     }
-    return HTColor(HTContrast(c, tint) >= 3 ? tint : ink); // màu tự chọn có thể trùng màu nút
+    return HTColor(tint);
+}
+
+#pragma mark - Bộ màu có sẵn
+
+// gap -2: liền màu phần trên.
+static const struct { __unsafe_unretained NSString *name; uint32_t top; int64_t gap; uint32_t frame; BOOL dark; } kPresets[] = {
+    {@"Đen, xám than", 0x000000, -2, 0x1C1C1E, YES},
+    {@"Đen nhẹ, xám vừa", 0x111113, -2, 0x29292C, YES},
+    {@"Xám than, xám khói", 0x1C1C1E, -2, 0x363639, YES},
+    {@"Xanh đêm", 0x111927, -2, 0x1F2C40, YES},
+    {@"Trên tối, danh sách sáng", 0x17181B, 0xE9ECF0, 0xFFFFFF, YES},
+    {@"Trên tối, danh sách xám nhẹ", 0x17181B, 0xB9BEC7, 0xE4E7EC, YES},
+    {@"Sáng trắng", 0xF0F2F5, -2, 0xFFFFFF, NO},
+};
+const NSInteger HTPresetCount = sizeof kPresets / sizeof *kPresets;
+
+NSString *HTPresetName(NSInteger preset) { return kPresets[preset].name; }
+
+/// Nửa trên là màu phần trên, nửa dưới là màu khung.
+UIImage *HTPresetSwatch(NSInteger preset) {
+    UIImage *i = [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(24, 24)] imageWithActions:^(UIGraphicsImageRendererContext *c) {
+        UIBezierPath *p = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(1, 1, 22, 22) cornerRadius:6];
+        CGContextSaveGState(c.CGContext);
+        [p addClip];
+        [HTColor(kPresets[preset].top) setFill];
+        UIRectFill(CGRectMake(0, 0, 24, 12));
+        [HTColor(kPresets[preset].frame) setFill];
+        UIRectFill(CGRectMake(0, 12, 24, 12));
+        CGContextRestoreGState(c.CGContext);
+        [UIColor.systemGrayColor setStroke];
+        [p stroke];
+    }];
+    return [i imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
+void HTApplyPreset(NSInteger preset, UIWindow *window) {
+    if (kPresets[preset].dark) HTSetCustomColor(HTColor(kPresets[preset].top));
+    else HTSetTone(1); // cùng màu, và khối trong thẻ khách là trắng hẳn
+    if (kPresets[preset].gap == -2) HTSetGap(kGapSame);
+    else HTSetCustomGap(HTColor((uint32_t)kPresets[preset].gap));
+    HTSetCustomFrame(HTColor(kPresets[preset].frame));
+    HTSetDark(kPresets[preset].dark, window);
 }
 
 void HTApplyLook(UINavigationController *nav) {

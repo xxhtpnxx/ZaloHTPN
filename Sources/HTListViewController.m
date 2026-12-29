@@ -64,11 +64,12 @@ static NSString *HTShortWhen(NSDate *date) {
 @end
 @implementation HTMiniButton
 // Nút thấp cho gọn, vùng chạm vẫn cao 44.
-- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event { return CGRectContainsPoint(CGRectInset(self.bounds, -1, -6), p); }
+- (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event { return CGRectContainsPoint(CGRectInset(self.bounds, -3, -6), p); }
 @end
 
 @interface HTCustomerCell : UITableViewCell
 @property (nonatomic, copy) void (^onChat)(void);
+@property (nonatomic, copy) void (^onLabel)(int64_t labelID);
 - (void)show:(HTCustomer *)c date:(NSDate *)date;
 @end
 
@@ -76,13 +77,14 @@ static NSString *HTShortWhen(NSDate *date) {
     UIView *_card;
     UIImageView *_photo, *_dot;
     UILabel *_name, *_note, *_corner;
-    UIButton *_chat, *_phone;
+    UIButton *_chat, *_phone, *_pick;
     NSString *_number;
     NSString *_file;
 }
 
 - (UIButton *)icon:(SEL)action {
     UIButton *b = [HTMiniButton buttonWithType:UIButtonTypeSystem];
+    b.layer.cornerRadius = 8;
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     NSLayoutConstraint *w = [b.widthAnchor constraintEqualToConstant:40];
     w.priority = 999; // nhường khi nút bị ẩn
@@ -99,7 +101,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         self.backgroundColor = UIColor.clearColor; // để lộ màu quanh khung
         self.selectionStyle = UITableViewCellSelectionStyleNone;
         _card = [UIView new];
-        _card.layer.cornerRadius = 14;
+        _card.layer.cornerRadius = 8;
         _card.layer.borderWidth = 1;
         _photo = [UIImageView new];
         _photo.clipsToBounds = YES;
@@ -125,11 +127,12 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         top.spacing = 5;
         top.alignment = UIStackViewAlignmentCenter;
         top.layoutMarginsRelativeArrangement = YES;
-        top.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, 0, 8);
+        top.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, 4, 0);
         _phone = [self icon:@selector(call)];
         _chat = [self icon:@selector(chat)];
         UIStackView *under = [[UIStackView alloc] initWithArrangedSubviews:@[_note, _phone, _chat]];
         under.alignment = UIStackViewAlignmentCenter;
+        under.spacing = 7;
         UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[top, under]];
         text.axis = UILayoutConstraintAxisVertical;
         UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_photo, text]];
@@ -139,6 +142,10 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         UIView *c = self.contentView;
         [c addSubview:_card];
         [_card addSubview:row];
+        _pick = [UIButton buttonWithType:UIButtonTypeCustom]; // phủ lên nhãn ở góc, chạm để đổi nhãn
+        _pick.showsMenuAsPrimaryAction = YES;
+        _pick.translatesAutoresizingMaskIntoConstraints = NO;
+        [_card addSubview:_pick];
         [NSLayoutConstraint activateConstraints:@[
             [_photo.widthAnchor constraintEqualToConstant:42],
             [_photo.heightAnchor constraintEqualToConstant:42],
@@ -148,9 +155,13 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
             [_card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:10],
             [_card.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-10],
             [row.topAnchor constraintEqualToAnchor:_card.topAnchor constant:8],
-            [row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-6],
+            [row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-8],
             [row.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
-            [row.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-4],
+            [row.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-10],
+            [_pick.leadingAnchor constraintEqualToAnchor:_dot.leadingAnchor constant:-8],
+            [_pick.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor],
+            [_pick.topAnchor constraintEqualToAnchor:_card.topAnchor],
+            [_pick.heightAnchor constraintEqualToConstant:30],
         ]];
     }
     return self;
@@ -177,6 +188,20 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _name.text = c.name.length ? c.name : c.phone;
     _corner.text = [NSString stringWithFormat:@"%@ · %@", label.name, HTShortWhen(date)];
 
+    _pick.hidden = !self.onLabel;
+    _pick.accessibilityLabel = [@"Đổi nhãn, đang là " stringByAppendingString:label.name];
+    if (self.onLabel) {
+        NSMutableArray *items = [NSMutableArray array];
+        void (^onLabel)(int64_t) = self.onLabel;
+        for (HTLabel *l in HTStore.shared.labels) {
+            int64_t rowID = l.rowID;
+            UIAction *a = [UIAction actionWithTitle:l.name image:HTDot(l.rgb) identifier:nil handler:^(__kindof UIAction *x) { onLabel(rowID); }];
+            a.state = rowID == label.rowID ? UIMenuElementStateOn : UIMenuElementStateOff;
+            [items addObject:a];
+        }
+        _pick.menu = [UIMenu menuWithTitle:@"Chuyển sang nhãn" children:items];
+    }
+
     // Nhu cầu trong ghi chú; chưa ghi thì hiện địa chỉ, rồi tới SĐT.
     NSCharacterSet *space = NSCharacterSet.whitespaceAndNewlineCharacterSet;
     NSString *note = [[c.note stringByTrimmingCharactersInSet:space] stringByReplacingOccurrencesOfString:@"\n" withString:@" · "];
@@ -185,9 +210,11 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _note.textColor = HTFrameInk(note.length ? HTInkNote : HTInkDetail);
 
     BOOL linked = c.threadKey.length || c.threadTitle.length;
-    UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
+    UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:14.5 weight:UIImageSymbolWeightSemibold];
     [_chat setImage:[UIImage systemImageNamed:linked ? @"message" : @"link" withConfiguration:size] forState:UIControlStateNormal];
     _chat.tintColor = HTFrameInk(linked ? HTInkChat : HTInkDetail);
+    _chat.backgroundColor = HTFrameInk(linked ? HTInkChatFill : HTInkPhoto);
+    _phone.backgroundColor = HTFrameInk(HTInkCallFill);
     _chat.accessibilityLabel = linked ? @"Mở chat" : @"Gắn chat";
     _chat.hidden = !self.onChat;
     _number = c.phone;
@@ -264,15 +291,15 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     UISearchController *_search;
     UIBarButtonItem *_moreItem;
     HTChipBar *_chips;
-    UIButton *_when;      // số khách và khoảng thời gian đang lọc
+    UIButton *_when;      // khoảng thời gian đang lọc
     HTPeriod _period;
     BOOL _byEdit;         // lọc theo ngày sửa thay vì ngày lưu
     NSInteger _picking;   // bảng màu đang mở cho: 0 phần trên, 1 nền quanh khung, 2 khung khách
     UIView *_top, *_topMore, *_edge; // _edge nằm trong khung cắt để hai góc bo liền với nền bên dưới
-    UISwitch *_dark;
+    UIStackView *_bar;
+    UIView *_clip;
+    UIButton *_dark;
     UIButton *_palette;
-    NSArray<UIView *> *_dim; // các view dùng màu chữ phụ
-    UIButton *_remind;
     UILabel *_empty;
 }
 
@@ -290,6 +317,8 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     _search.obscuresBackgroundDuringPresentation = NO;
     _search.searchBar.placeholder = @"Tên, SĐT, địa chỉ, ghi chú";
     self.navigationItem.searchController = _search;
+    _search.searchBar.searchTextField.layer.cornerRadius = 8;
+    _search.searchBar.searchTextField.clipsToBounds = YES;
     self.navigationItem.hidesSearchBarWhenScrolling = NO;
     self.definesPresentationContext = YES;
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
@@ -311,7 +340,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Đóng" style:UIBarButtonItemStylePlain
                                                                             target:self action:@selector(close)];
 
-    _chips = [[HTChipBar alloc] initWithFrame:CGRectMake(0, 0, 320, HTChipBarHeight)];
+    _chips = [[HTChipBar alloc] initWithFrame:CGRectMake(0, 0, 320, 100)];
     _chips.host = self;
     _chips.showsAll = YES;
     _chips.selectedID = _filter;
@@ -329,71 +358,95 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     _empty.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
 }
 
-/// Nhãn, rồi tới bộ lọc thời gian, nút màu và công tắc sáng tối; cuối cùng là mép bo của phần danh sách.
+/// Ô vuông cùng kiểu với lưới nhãn.
+- (UIButton *)box:(NSString *)title symbol:(NSString *)symbol {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self style:b title:title symbol:symbol on:NO];
+    return b;
+}
+
+- (void)style:(UIButton *)b title:(NSString *)title symbol:(NSString *)symbol on:(BOOL)on {
+    UIButtonConfiguration *cfg = on ? UIButtonConfiguration.filledButtonConfiguration : UIButtonConfiguration.grayButtonConfiguration;
+    if (title.length) cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightMedium]}];
+    cfg.titleLineBreakMode = NSLineBreakByTruncatingTail;
+    cfg.image = [UIImage systemImageNamed:symbol];
+    cfg.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:title.length ? 13 : 16];
+    cfg.imagePadding = 6;
+    cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    cfg.background.cornerRadius = 8;
+    cfg.contentInsets = NSDirectionalEdgeInsetsMake(4, 5, 4, 5);
+    cfg.baseForegroundColor = on ? UIColor.whiteColor : UIColor.labelColor;
+    if (on) cfg.baseBackgroundColor = HTColor(0x1769D6);
+    b.configuration = cfg;
+}
+
+/// Lưới nhãn; hàng lọc thời gian, thêm nhãn, màu và sáng tối; cuối cùng là mép bo của phần danh sách.
 - (UIView *)header {
-    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, HTChipBarHeight + 44 + 14)];
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 160)];
     _top = box;
     // Kéo danh sách xuống quá đầu thì vẫn thấy màu phần trên.
     _topMore = [[UIView alloc] initWithFrame:CGRectMake(0, -1000, 320, 1000)];
     _topMore.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [box addSubview:_topMore];
-    UIView *clip = [[UIView alloc] initWithFrame:CGRectMake(0, HTChipBarHeight + 44, 320, 14)];
-    clip.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    clip.clipsToBounds = YES;
-    _edge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 60)];
-    _edge.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    _edge.layer.cornerRadius = 14;
-    _edge.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner;
-    [clip addSubview:_edge];
-    [box addSubview:clip];
-    _chips.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    _clip = [UIView new];
+    _clip.clipsToBounds = YES;
+    _edge = [UIView new];
+    _edge.layer.cornerRadius = 8;
+    [_clip addSubview:_edge];
+    [box addSubview:_clip];
     [box addSubview:_chips];
-    _when = [UIButton buttonWithType:UIButtonTypeSystem];
+
+    __weak typeof(self) weakSelf = self;
+    _when = [self box:@"Mọi lúc" symbol:@"calendar"];
     _when.showsMenuAsPrimaryAction = YES;
-    [_when setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-    _dark = [UISwitch new];
-    _dark.onTintColor = UIColor.systemIndigoColor;
-    _dark.accessibilityLabel = @"Chế độ tối";
-    [_dark addTarget:self action:@selector(toggleDark) forControlEvents:UIControlEventValueChanged];
-    UIImageView *sun = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sun.max.fill"]];
-    UIImageView *moon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"moon.fill"]];
-    _dim = @[sun, moon];
-    UIButtonConfiguration *remind = UIButtonConfiguration.tintedButtonConfiguration;
-    remind.image = [UIImage systemImageNamed:@"externaldrive.badge.plus"];
-    remind.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
-    remind.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    remind.contentInsets = NSDirectionalEdgeInsetsMake(5, 10, 5, 10);
-    remind.baseBackgroundColor = remind.baseForegroundColor = UIColor.systemOrangeColor;
-    _remind = [UIButton buttonWithConfiguration:remind primaryAction:nil];
-    [_remind addTarget:self action:@selector(backup) forControlEvents:UIControlEventTouchUpInside];
-    _remind.hidden = YES;
-    _remind.accessibilityLabel = @"Nên sao lưu";
-    _palette = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_palette setImage:[UIImage systemImageNamed:@"paintpalette"] forState:UIControlStateNormal];
-    _palette.accessibilityLabel = @"Chọn màu nền";
+    UIButton *add = [self box:@"Thêm nhãn" symbol:@"tag"];
+    [add addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+        typeof(self) me = weakSelf;
+        if (me) [me->_chips addLabel];
+    }] forControlEvents:UIControlEventTouchUpInside];
+    _palette = [self box:@"" symbol:@"paintpalette"];
+    _palette.accessibilityLabel = @"Chọn màu";
     _palette.showsMenuAsPrimaryAction = YES;
-    [NSLayoutConstraint activateConstraints:@[[_palette.widthAnchor constraintEqualToConstant:40], [_palette.heightAnchor constraintEqualToConstant:40]]];
-    UIView *space = [UIView new];
-    [space setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
-    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_when, _remind, space, _palette, sun, _dark, moon]];
-    row.spacing = 8;
-    row.alignment = UIStackViewAlignmentCenter;
-    row.translatesAutoresizingMaskIntoConstraints = NO;
-    [box addSubview:row];
-    // Bảng có lúc rộng bằng 0 khi vừa tạo, nên mép phải để dưới mức bắt buộc.
-    NSLayoutConstraint *right = [row.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-16];
-    right.priority = 999;
-    [NSLayoutConstraint activateConstraints:@[
-        right,
-        [row.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:12],
-        [row.topAnchor constraintEqualToAnchor:box.topAnchor constant:HTChipBarHeight - 2],
-        [row.heightAnchor constraintEqualToConstant:40],
-    ]];
+    _dark = [self box:@"" symbol:@"moon.fill"];
+    [_dark addTarget:self action:@selector(toggleDark) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *pair = [[UIStackView alloc] initWithArrangedSubviews:@[_palette, _dark]];
+    _bar = [[UIStackView alloc] initWithArrangedSubviews:@[_when, add, pair]];
+    pair.spacing = _bar.spacing = 8;
+    pair.distribution = _bar.distribution = UIStackViewDistributionFillEqually;
+    [box addSubview:_bar];
     return box;
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self layoutHeader];
+}
+
+/// Chiều cao phần đầu đổi theo số nhãn.
+- (void)layoutHeader {
+    CGFloat w = self.tableView.bounds.size.width, grid = _chips.gridHeight;
+    if (!_bar || w < 100) return;
+    CGFloat height = grid + 38 + 12 + 8;
+    BOOL changed = fabs(_top.frame.size.height - height) > 0.5 || fabs(_top.frame.size.width - w) > 0.5;
+    if (changed) _top.frame = CGRectMake(0, 0, w, height);
+    _chips.frame = CGRectMake(0, 0, w, grid);
+    _bar.frame = CGRectMake(10, grid, w - 20, 38);
+    _clip.frame = CGRectMake(0, height - 8, w, 8);
+    _edge.frame = CGRectMake(0, 0, w, 40);
+    if (changed) self.tableView.tableHeaderView = _top; // gán lại để bảng nhận chiều cao mới
+}
+
+/// Nút mặt trăng hoặc mặt trời theo chế độ đang dùng.
+- (void)showDark {
+    BOOL dark = HTStyle() == UIUserInterfaceStyleDark;
+    [self style:_dark title:@"" symbol:dark ? @"moon.fill" : @"sun.max.fill" on:NO];
+    _dark.accessibilityLabel = dark ? @"Đang tối, chạm để chuyển sáng" : @"Đang sáng, chạm để chuyển tối";
+}
+
 - (void)toggleDark {
-    HTSetDark(_dark.on, self.view.window);
+    HTSetDark(HTStyle() != UIUserInterfaceStyleDark, self.view.window);
+    [self showDark];
+    [self applyTone];
     [self rebuildPalette];
 }
 
@@ -430,20 +483,8 @@ static NSString *HTPeriodDetail(HTPeriod p) {
         group(@"Lọc theo", @[basis(@"Ngày lưu", NO), basis(@"Ngày sửa gần nhất", YES)]),
     ]];
 
-    BOOL on = _period != HTPeriodAll;
-    UIButtonConfiguration *cfg = on ? UIButtonConfiguration.filledButtonConfiguration : UIButtonConfiguration.grayButtonConfiguration;
-    NSString *title = [NSString stringWithFormat:@"%@ · %lu", HTPeriodName(_period), (unsigned long)_shown.count];
-    _when.accessibilityLabel = [title stringByAppendingString:@" khách"];
-    cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:13 weight:UIFontWeightMedium]}];
-    cfg.titleLineBreakMode = NSLineBreakByTruncatingTail;
-    cfg.image = [UIImage systemImageNamed:@"calendar"];
-    cfg.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:12];
-    cfg.imagePadding = 5;
-    cfg.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    cfg.contentInsets = NSDirectionalEdgeInsetsMake(7, 10, 7, 10);
-    cfg.baseForegroundColor = on ? UIColor.whiteColor : UIColor.labelColor;
-    if (on) cfg.baseBackgroundColor = HTColor(0x1769D6);
-    _when.configuration = cfg;
+    [self style:_when title:HTPeriodName(_period) symbol:@"calendar" on:_period != HTPeriodAll];
+    _when.accessibilityLabel = [@"Thời gian: " stringByAppendingString:HTPeriodName(_period)];
     _when.accessibilityHint = @"Chọn khoảng thời gian";
 }
 
@@ -461,7 +502,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 
 - (void)rebuildPalette {
     __weak typeof(self) weakSelf = self;
-    UITraitCollection *traits = [UITraitCollection traitCollectionWithUserInterfaceStyle:_dark.on ? UIUserInterfaceStyleDark : UIUserInterfaceStyleLight];
+    UITraitCollection *traits = [UITraitCollection traitCollectionWithUserInterfaceStyle:HTStyle()];
     UIAction *full = [UIAction actionWithTitle:@"Bảng màu đầy đủ…" image:HTTone() == HTCustomTone ? HTToneSwatch(HTCustomTone, traits) : [UIImage systemImageNamed:@"eyedropper"]
                                     identifier:nil handler:^(__kindof UIAction *x) { [weakSelf pickColor]; }];
     full.state = HTTone() == HTCustomTone ? UIMenuElementStateOn : UIMenuElementStateOff;
@@ -511,7 +552,17 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     any.state = HTFrame() == HTCustomFrame ? UIMenuElementStateOn : UIMenuElementStateOff;
     [frames addObject:any];
     UIMenu *card = [UIMenu menuWithTitle:@"Màu khung khách" image:HTSwatch(HTFrameColor(HTFrame())) identifier:nil options:0 children:frames];
-    _palette.menu = [UIMenu menuWithTitle:@"" children:@[card, around, top]];
+    NSMutableArray *presets = [NSMutableArray array];
+    for (NSInteger i = 0; i < HTPresetCount; i++)
+        [presets addObject:[UIAction actionWithTitle:HTPresetName(i) image:HTPresetSwatch(i) identifier:nil handler:^(__kindof UIAction *x) {
+            HTApplyPreset(i, weakSelf.view.window);
+            [weakSelf showDark];
+            [weakSelf applyTone];
+            [weakSelf rebuildPalette];
+        }]];
+    UIMenu *ready1 = [UIMenu menuWithTitle:@"Bộ màu có sẵn" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:presets];
+    UIMenu *own1 = [UIMenu menuWithTitle:@"Tự phối" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[card, around, top]];
+    _palette.menu = [UIMenu menuWithTitle:@"" children:@[ready1, own1]];
 }
 
 - (void)pickFrame {
@@ -554,9 +605,9 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     }
     HTSetCustomColor(color);
     BOOL dark = HTIsDarkColor(color);
-    if (_dark.on != dark) {
-        [_dark setOn:dark animated:YES];
+    if ((HTStyle() == UIUserInterfaceStyleDark) != dark) {
         HTSetDark(dark, self.view.window);
+        [self showDark];
     }
     [self applyTone];
     if (!continuously) [self rebuildPalette];
@@ -570,7 +621,6 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     _top.backgroundColor = _topMore.backgroundColor = HTBackground(NO);
     if (self.navigationController) HTApplyLook(self.navigationController);
     _palette.tintColor = HTAccent();
-    for (UIView *v in _dim) v.tintColor = HTSecondary();
     _empty.textColor = [UIColor colorWithWhite:HTIsDarkColor([gap resolvedColorWithTraitCollection:self.traitCollection]) ? 1 : 0 alpha:0.72];
     [self.tableView reloadData];
 }
@@ -582,7 +632,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    _dark.on = HTStyle() == UIUserInterfaceStyleDark;
+    [self showDark];
     [self rebuildPalette];
     [self applyTone];
     [_chips reload]; // nhãn có thể vừa đổi trong thẻ khách
@@ -596,7 +646,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     NSDate *last = [HTStore.shared lastBackup];
     UIAction *backup = [UIAction actionWithTitle:@"Sao lưu" image:[UIImage systemImageNamed:@"externaldrive.badge.plus"]
                                       identifier:nil handler:^(__kindof UIAction *a) { [weakSelf backup]; }];
-    backup.subtitle = last ? [@"Lần cuối: " stringByAppendingString:HTWhen(last)] : @"Chưa sao lưu lần nào";
+    backup.subtitle = [HTStore.shared backupIsDue:_all ?: @[]] ? @"Nên sao lưu lại" : last ? [@"Lần cuối: " stringByAppendingString:HTWhen(last)] : @"Chưa sao lưu lần nào";
     UIAction *restore = [UIAction actionWithTitle:@"Khôi phục" image:[UIImage systemImageNamed:@"arrow.counterclockwise"]
                                        identifier:nil handler:^(__kindof UIAction *a) { [weakSelf chooseBackup]; }];
     UIAction *csv = [UIAction actionWithTitle:@"Xuất CSV (Excel)" image:[UIImage systemImageNamed:@"square.and.arrow.up"]
@@ -663,10 +713,16 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     int64_t filter = _filter;
     NSDate *from = NSDate.distantPast, *to = NSDate.distantFuture;
     if (_period != HTPeriodAll) HTPeriodRange(_period, &from, &to);
+    NSMutableDictionary<NSNumber *, NSNumber *> *counts = [NSMutableDictionary dictionary]; // -1 = đang theo
+    // Đang theo: bỏ khách đã chốt. Khi tìm kiếm hoặc chọn khách để gắn chat thì vẫn hiện đủ.
+    BOOL everyone = query.length || self.onPick;
     _shown = [_all filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(HTCustomer *c, NSDictionary *b) {
-        if (filter >= 0 && c.labelID != filter) return NO;
         NSDate *date = [self dateOf:c];
         if ([date compare:from] == NSOrderedAscending || [date compare:to] != NSOrderedAscending) return NO;
+        BOOL hidden = HTLabelHidden(c.labelID);
+        counts[@(c.labelID)] = @(counts[@(c.labelID)].integerValue + 1);
+        if (!hidden) counts[@(-1)] = @(counts[@(-1)].integerValue + 1);
+        if (filter >= 0 ? c.labelID != filter : hidden && !everyone) return NO;
         if (!query.length) return YES;
         NSString *hay = HTFold([@[c.name, c.phone, c.address, c.note, c.threadTitle] componentsJoinedByString:@"\n"]);
         return [hay containsString:query];
@@ -676,8 +732,11 @@ static NSString *HTPeriodDetail(HTPeriod p) {
         return [[self dateOf:b] compare:[self dateOf:a]];
     }];
     [self rebuildWhen];
-    _remind.hidden = self.onPick || ![HTStore.shared backupIsDue:_all];
-    _empty.text = _all.count ? _period != HTPeriodAll ? @"Không có khách nào khớp.\nThử đổi khoảng thời gian về Mọi lúc." : @"Không có khách nào khớp" : @"Chưa có khách nào.\nBấm + để thêm khách đầu tiên.";
+    _chips.counts = counts;
+    [self layoutHeader];
+    // Lâu chưa sao lưu thì nút ⋯ chuyển màu cam.
+    _moreItem.tintColor = [HTStore.shared backupIsDue:_all] ? UIColor.systemOrangeColor : nil;
+    _empty.text = _all.count ? _period != HTPeriodAll ? @"Không có khách nào khớp.\nThử đổi khoảng thời gian về Mọi lúc." : query.length ? @"Không có khách nào khớp" : filter < 0 ? @"Không còn khách nào đang theo.\nBấm các nhãn ở trên để xem khách đã ẩn." : @"Chưa có khách nào ở nhãn này" : @"Chưa có khách nào.\nBấm + để thêm khách đầu tiên.";
     self.tableView.backgroundView = _shown.count ? nil : _empty;
     [self.tableView reloadData];
 }
@@ -859,8 +918,24 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     HTCustomer *c = _shown[indexPath.row];
     __weak typeof(self) weakSelf = self;
     cell.onChat = self.onPick ? nil : ^{ [weakSelf chatFor:c]; };
+    cell.onLabel = self.onPick ? nil : ^(int64_t labelID) { [weakSelf move:c to:labelID]; };
     [cell show:c date:[self dateOf:c]];
     return cell;
+}
+
+/// Chuyển khách sang nhãn khác ngay trong danh sách.
+- (void)move:(HTCustomer *)c to:(int64_t)labelID {
+    int64_t old = c.labelID;
+    NSDate *edited = c.updatedAt;
+    if (labelID == old) return;
+    if (![HTStore.shared setLabel:labelID updated:[NSDate date] for:c]) { HTShowError(self, @"Không đổi được nhãn", nil); return; }
+    [self refresh];
+    __weak typeof(self) weakSelf = self;
+    NSString *text = [NSString stringWithFormat:@"%@ → %@", c.name.length ? c.name : c.phone, [HTStore.shared labelWithID:labelID].name];
+    HTNotice(self.navigationController.view, text, ^{
+        [HTStore.shared setLabel:old updated:edited for:c];
+        [weakSelf reload];
+    });
 }
 
 - (void)chatFor:(HTCustomer *)c {

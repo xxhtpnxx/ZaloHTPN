@@ -73,8 +73,14 @@ void HTSetFrame(NSInteger frame);
 void HTSetCustomFrame(UIColor *color);
 UIColor *HTFrameColor(NSInteger frame);
 /// Các màu còn lại suy từ màu khung để luôn đọc được.
-typedef NS_ENUM(NSInteger, HTInk) { HTInkFill, HTInkPressed, HTInkBorder, HTInkPhoto, HTInkName, HTInkNote, HTInkDetail, HTInkCall, HTInkChat };
+typedef NS_ENUM(NSInteger, HTInk) { HTInkFill, HTInkPressed, HTInkBorder, HTInkPhoto, HTInkName, HTInkNote, HTInkDetail, HTInkCall, HTInkChat, HTInkCallFill, HTInkChatFill };
 UIColor *HTFrameInk(HTInk part);
+
+/// Bộ màu có sẵn: đổi cả phần trên, nền quanh khung, khung và chế độ sáng tối.
+extern const NSInteger HTPresetCount;
+NSString *HTPresetName(NSInteger preset);
+UIImage *HTPresetSwatch(NSInteger preset);
+void HTApplyPreset(NSInteger preset, UIWindow *_Nullable window);
 
 /// Màu quanh các khung trong danh sách khách.
 extern const NSInteger HTGapCount;
@@ -119,10 +125,18 @@ void HTPhotoLoad(NSString *file, CGFloat pixels, void (^done)(UIImage *_Nullable
 
 extern const CGFloat HTChipBarHeight;
 
+/// Khách mang nhãn này không hiện ở mục Đang theo. Mặc định chỉ nhãn Đã chốt.
+BOOL HTLabelHidden(int64_t labelID);
+void HTSetLabelHidden(int64_t labelID, BOOL hidden);
+
 /// Hai dòng nhãn bấm chọn được, cuối cùng là nút thêm. Nhấn giữ một nhãn để sửa hoặc xóa.
+/// showsAll: lưới 3 cột đều nhau cho danh sách khách, có thêm mục Đang theo và số khách, không có nút thêm.
 @interface HTChipBar : UIView
 @property (nonatomic, weak) UIViewController *host;
-@property (nonatomic) BOOL showsAll;       // thêm "Tất cả" (id -1) ở đầu
+@property (nonatomic) BOOL showsAll;       // mục Đang theo có id -1
+@property (nonatomic, copy, nullable) NSDictionary<NSNumber *, NSNumber *> *counts;
+@property (nonatomic, readonly) CGFloat gridHeight;
+- (void)addLabel;
 @property (nonatomic) int64_t selectedID;
 @property (nonatomic, copy, nullable) void (^onPick)(int64_t labelID);
 /// Nhãn vừa được thêm, sửa hoặc xóa.
@@ -146,6 +160,9 @@ NSString *HTOpenChatLog(void);
 @interface HTSheetItem : NSObject
 + (instancetype)title:(NSString *)title symbol:(NSString *)symbol rgb:(uint32_t)rgb action:(void (^)(void))action;
 @end
+
+/// Dòng báo ngắn ở đáy view, kèm nút Hoàn tác, tự tắt sau 6 giây.
+void HTNotice(UIView *host, NSString *text, void (^undo)(void));
 
 /// Bảng trượt lên từ dưới: hàng nút chính, các dòng gợi ý, rồi hàng ô nhỏ có biểu tượng.
 @interface HTSheet : UIViewController

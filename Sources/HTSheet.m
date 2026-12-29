@@ -26,6 +26,63 @@
 }
 @end
 
+@interface HTNoticeView : UIView
+@property (nonatomic, copy) void (^undo)(void);
+@end
+@implementation HTNoticeView
+- (void)close {
+    [UIView animateWithDuration:0.2 animations:^{ self.alpha = 0; } completion:^(BOOL ok) { [self removeFromSuperview]; }];
+}
+- (void)tap {
+    void (^undo)(void) = self.undo;
+    self.undo = nil;
+    [self close];
+    if (undo) undo();
+}
+@end
+
+void HTNotice(UIView *host, NSString *text, void (^undo)(void)) {
+    for (UIView *v in [host.subviews copy]) if ([v isKindOfClass:HTNoticeView.class]) [v removeFromSuperview];
+    HTNoticeView *box = [HTNoticeView new];
+    box.undo = undo;
+    box.backgroundColor = HTColor(0x3A3A3D);
+    box.layer.cornerRadius = 10;
+    box.layer.shadowOpacity = 0.3;
+    box.layer.shadowRadius = 8;
+    box.layer.shadowOffset = CGSizeMake(0, 3);
+    UILabel *label = [UILabel new];
+    label.text = text;
+    label.textColor = UIColor.whiteColor;
+    label.numberOfLines = 2;
+    label.font = [UIFont systemFontOfSize:15];
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    [button setTitle:@"Hoàn tác" forState:UIControlStateNormal];
+    button.tintColor = HTColor(0x6DB3FF);
+    button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    [button addTarget:box action:@selector(tap) forControlEvents:UIControlEventTouchUpInside];
+    [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    [button setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[label, button]];
+    row.spacing = 12;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.translatesAutoresizingMaskIntoConstraints = box.translatesAutoresizingMaskIntoConstraints = NO;
+    [box addSubview:row];
+    [host addSubview:box];
+    [NSLayoutConstraint activateConstraints:@[
+        [box.leadingAnchor constraintEqualToAnchor:host.leadingAnchor constant:10],
+        [box.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-10],
+        [box.bottomAnchor constraintEqualToAnchor:host.safeAreaLayoutGuide.bottomAnchor constant:-8],
+        [row.topAnchor constraintEqualToAnchor:box.topAnchor constant:3],
+        [row.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-3],
+        [row.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:14],
+        [row.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-12],
+        [button.heightAnchor constraintEqualToConstant:44],
+    ]];
+    __weak HTNoticeView *weakBox = box;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [weakBox close]; });
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, text);
+}
+
 static UIColor *HTPair(uint32_t light, uint32_t dark) {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *t) {
         return HTColor(t.userInterfaceStyle == UIUserInterfaceStyleDark ? dark : light);

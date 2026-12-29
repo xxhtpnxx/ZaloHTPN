@@ -279,6 +279,15 @@ static NSString *HTColumn(sqlite3_stmt *st, int i) {
     }
 }
 
+- (BOOL)setLabel:(int64_t)label updated:(NSDate *)updated for:(HTCustomer *)c {
+    if (![self open:nil] || ![self run:"UPDATE customers SET label=?1,updated=?2 WHERE id=?3"
+                                  args:@[@(label), @((double)updated.timeIntervalSince1970), @(c.rowID)]]) return NO;
+    c.labelID = label;
+    c.updatedAt = updated;
+    _revision++;
+    return YES;
+}
+
 - (void)setPhone:(NSString *)phone for:(HTCustomer *)c {
     if ([self open:nil] && [self run:"UPDATE customers SET phone=?1 WHERE id=?2" args:@[phone, @(c.rowID)]]) {
         c.phone = phone;

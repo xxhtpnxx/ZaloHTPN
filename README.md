@@ -50,3 +50,6 @@ Danh sách "Không phải khách" chỉ nằm trong máy, không đi kèm file s
 
 - Mỗi khách một khung, nhãn và ngày ở góc phải, mới nhất lên đầu. Nút bảng màu đổi màu khung (11 màu, hoặc tự theo công tắc sáng tối), nền quanh khung và màu phần trên.
 - Nút lịch lọc theo **Tuần 1–4** của tháng này (ngày 1–7, 8–14, 15–21, 22–hết tháng), **Tháng này**, hoặc **3, 6, 9, 12 tháng** gần đây, tính theo ngày lưu hoặc ngày sửa. Dùng chung được với lọc nhãn và ô tìm kiếm.
+- Mục **Đang theo** không gồm khách mang nhãn **Đã chốt**; bấm nhãn đó để xem, tìm kiếm vẫn ra. Nhấn giữ một nhãn để bật tắt **Ẩn khỏi Đang theo**.
+- Chạm nhãn ở góc khung để chuyển khách sang nhãn khác, có Hoàn tác.
+- Nút bảng màu có **Bộ màu có sẵn**, đổi cả phần trên, nền và khung bằng một lần bấm. Nút ⋯ chuyển màu cam khi nên sao lưu.
