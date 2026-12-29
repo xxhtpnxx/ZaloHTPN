@@ -271,7 +271,8 @@ static NSString *HTClean(NSString *s) {
     }
     [self refreshFound];
     __weak typeof(self) weakSelf = self;
-    if (phoneSource) [HTPhoneScan scanHistory:phoneSource done:^{ [weakSelf historyDone]; }];
+    // Thẻ đã có SĐT thì khỏi đọc kho tin nhắn; vẫn còn dòng quét bằng tay.
+    if (phoneSource && !_customer.phone.length) [HTPhoneScan scanHistory:phoneSource done:^{ [weakSelf historyDone]; }];
 }
 
 /// Kho tin nhắn không có số nào thì tự cuộn tìm ngầm phía sau thẻ, mỗi đoạn chat một lần cho tới khi mở lại app.

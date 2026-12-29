@@ -17,6 +17,11 @@ static NSString *HTSlot(HTThread *t) { return t.key.length ? t.key : [@"name:" s
 static UIScrollView *HTMessageList(UIWindowScene *scene) {
     UIViewController *vc = [HTThread chatControllerInScene:scene];
     if (!vc.viewIfLoaded.window) return nil;
+    // Nhớ danh sách của màn hình đang mở, khỏi dò lại cây view mỗi lần.
+    static __weak UIViewController *lastVC;
+    static __weak UIScrollView *lastList;
+    UIScrollView *known = lastList;
+    if (vc == lastVC && known.window && !known.hidden && known.bounds.size.height > 250) return known;
     UIScrollView *best = nil;
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:vc.view];
     for (NSUInteger i = 0; i < queue.count && i < 800; i++) {
@@ -28,6 +33,8 @@ static UIScrollView *HTMessageList(UIWindowScene *scene) {
         }
         [queue addObjectsFromArray:v.subviews];
     }
+    lastVC = vc;
+    lastList = best;
     return best;
 }
 
@@ -69,6 +76,20 @@ static NSArray<UIView *> *HTVisibleRows(UIScrollView *list) {
 @implementation HTPhoneScan
 
 static NSUInteger gRun; // tăng lên để hủy lượt quét đang chạy
+
++ (void)scanIfChanged:(HTThread *)thread scene:(UIWindowScene *)scene {
+    static NSString *last;
+    static int repeats;
+    UIScrollView *list = thread ? HTMessageList(scene) : nil;
+    if (!list) return;
+    NSString *now = [NSString stringWithFormat:@"%@|%p|%.0f|%.0f|%lu", HTSlot(thread), list, list.contentOffset.y, list.contentSize.height,
+                     (unsigned long)list.subviews.count];
+    BOOL same = [now isEqualToString:last];
+    repeats = same ? repeats + 1 : 0;
+    last = now;
+    // Chữ trong tin có thể hiện trễ hơn khung, nên quét thêm hai lần sau khi danh sách đứng yên rồi thôi.
+    if (repeats <= 2) [self scanVisible:thread scene:scene];
+}
 
 + (void)scanVisible:(HTThread *)thread scene:(UIWindowScene *)scene {
     UIScrollView *list = HTMessageList(scene);

@@ -1,11 +1,19 @@
 #import "HTIsland.h"
-#import "HTUI.h"
 
-static NSString *const kOffKey = @"ZaloHTPN.islandOff";
-static const CGFloat kIslandWidth = 126, kIslandHeight = 37, kGap = 4, kBadge = 22;
+static NSString *const kPlaceKey = @"ZaloHTPN.buttonPlace";
+static NSString *const kEdgeKey = @"ZaloHTPN.edgeY"; // tỉ lệ 0…1 theo chiều dọc
+static const CGFloat kIslandWidth = 126, kIslandHeight = 37;
+static const CGFloat kCircle = 20; // nhỏ hơn bên Messenger vì tên khách trong chat Zalo nằm sát ngay dưới
+static const BOOL kLightCircle = YES; // thanh tiêu đề Zalo màu xanh: nền trắng, hình màu
+static const CGFloat kTabWidth = 14, kTabHeight = 52;
 
-BOOL HTIslandEnabled(void) { return ![NSUserDefaults.standardUserDefaults boolForKey:kOffKey]; }
-void HTSetIslandEnabled(BOOL enabled) { [NSUserDefaults.standardUserDefaults setBool:!enabled forKey:kOffKey]; }
+void HTSetPlace(HTButtonPlace place) { [NSUserDefaults.standardUserDefaults setInteger:place forKey:kPlaceKey]; }
+
+HTButtonPlace HTPlace(UIWindow *window) {
+    NSInteger p = [NSUserDefaults.standardUserDefaults integerForKey:kPlaceKey];
+    if (p < HTButtonUnderIsland || p > HTButtonFloating) p = HTButtonUnderIsland;
+    return p == HTButtonUnderIsland && !HTHasIsland(window) ? HTButtonFloating : p;
+}
 
 // Máy có đảo thì vùng an toàn phía trên từ 59 điểm; máy tai thỏ nhiều nhất là 50.
 BOOL HTHasIsland(UIWindow *window) {
@@ -13,50 +21,90 @@ BOOL HTHasIsland(UIWindow *window) {
            window.bounds.size.height > window.bounds.size.width;
 }
 
-@implementation HTIsland {
-    CAShapeLayer *_ring;
-    UIImageView *_badge;
+@implementation HTFixedButton {
+    UIView *_shape;
+    UIImageView *_icon;
+    UIImage *_image;
+    UIColor *_color;
+    HTButtonPlace _place;
+    UIEdgeInsets _insets;
+    BOOL _dragging;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        _ring = [CAShapeLayer layer];
-        _ring.fillColor = UIColor.clearColor.CGColor;
-        _ring.lineWidth = 2.5;
-        [self.layer addSublayer:_ring];
-        _badge = [UIImageView new];
-        _badge.contentMode = UIViewContentModeCenter;
-        _badge.tintColor = UIColor.whiteColor;
-        _badge.layer.cornerRadius = kBadge / 2;
-        [self addSubview:_badge];
+        _shape = [UIView new];
+        _shape.userInteractionEnabled = NO;
+        [self addSubview:_shape];
+        _icon = [UIImageView new];
+        _icon.contentMode = UIViewContentModeCenter;
+        [_shape addSubview:_icon];
+        UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
+        [self addGestureRecognizer:pan];
         self.isAccessibilityElement = YES;
         self.accessibilityTraits = UIAccessibilityTraitButton;
     }
     return self;
 }
 
-- (void)placeInWidth:(CGFloat)width safeTop:(CGFloat)top {
-    CGFloat w = kIslandWidth + 2 * kGap, h = kIslandHeight + 2 * kGap;
-    CGFloat y = top > 60 ? 14 : 11.3; // dòng 16 Pro trở đi đảo nằm thấp hơn một chút
-    self.frame = CGRectMake((width - w) / 2, y - kGap, w, h + kBadge / 2 + 2);
-    CGRect ring = CGRectInset(CGRectMake(0, 0, w, h), 1.25, 1.25);
-    _ring.path = [UIBezierPath bezierPathWithRoundedRect:ring cornerRadius:ring.size.height / 2].CGPath;
-    // Tâm biểu tượng thấp hơn mép viền một chút để không bị đảo che.
-    _badge.frame = CGRectMake((w - kBadge) / 2, h - kBadge / 2 + 3, kBadge, kBadge);
+- (void)place:(HTButtonPlace)place in:(UIView *)root insets:(UIEdgeInsets)insets {
+    _insets = insets;
+    if (_dragging) return;
+    BOOL changed = place != _place;
+    _place = place;
+    CGSize size = root.bounds.size;
+    if (place == HTButtonEdge) {
+        CGFloat low = insets.top + 48, high = size.height - insets.bottom - 60 - kTabHeight;
+        NSNumber *saved = [NSUserDefaults.standardUserDefaults objectForKey:kEdgeKey];
+        CGFloat ratio = [saved isKindOfClass:NSNumber.class] ? MIN(MAX(saved.doubleValue, 0), 1) : 0;
+        self.frame = CGRectMake(size.width - kTabWidth, low + ratio * MAX(high - low, 0), kTabWidth, kTabHeight);
+        _shape.frame = self.bounds;
+        _shape.layer.cornerRadius = kTabWidth / 2;
+        _shape.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner; // chỉ bo phía trong màn hình
+    } else {
+        // Vùng chạm gồm cả đảo; hình tròn nằm trọn bên dưới nên không bị đảo che.
+        CGFloat top = insets.top > 60 ? 14 : 11.3; // dòng 16 Pro trở đi đảo nằm thấp hơn một chút
+        self.frame = CGRectMake((size.width - kIslandWidth) / 2, top, kIslandWidth, kIslandHeight + 1.5 + kCircle);
+        _shape.frame = CGRectMake((kIslandWidth - kCircle) / 2, kIslandHeight + 1.5, kCircle, kCircle);
+        _shape.layer.cornerRadius = kCircle / 2;
+        _shape.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMinYCorner | kCALayerMaxXMaxYCorner;
+    }
+    _icon.frame = _shape.bounds;
+    if (changed) [self draw];
 }
 
 - (void)showImage:(UIImage *)image color:(UIColor *)color {
-    UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightBold];
-    _badge.image = [image imageByApplyingSymbolConfiguration:size];
-    _badge.backgroundColor = color;
-    _ring.strokeColor = [color resolvedColorWithTraitCollection:self.traitCollection].CGColor;
+    _image = image;
+    _color = color;
+    [self draw];
 }
 
-// Cả đảo chạm được. Phần dưới viền chỉ nhận chạm quanh biểu tượng, để không chặn thanh tiêu đề.
+- (void)draw {
+    BOOL edge = _place == HTButtonEdge, light = kLightCircle && !edge;
+    _icon.image = [_image imageByApplyingSymbolConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:edge ? 7.5 : kCircle * 0.48
+                                                                                                            weight:UIImageSymbolWeightBold]];
+    _shape.backgroundColor = light ? UIColor.whiteColor : _color;
+    _icon.tintColor = light ? _color : UIColor.whiteColor;
+}
+
 - (BOOL)pointInside:(CGPoint)p withEvent:(UIEvent *)event {
-    CGFloat h = kIslandHeight + 2 * kGap;
-    if (CGRectContainsPoint(CGRectMake(0, -8, self.bounds.size.width, h + 8), p)) return YES;
-    return CGRectContainsPoint(CGRectInset(_badge.frame, -11, -5), p);
+    if (_place == HTButtonEdge) return CGRectContainsPoint(CGRectMake(-14, -6, kTabWidth + 14, kTabHeight + 12), p);
+    if (CGRectContainsPoint(CGRectMake(0, -8, kIslandWidth, kIslandHeight + 8), p)) return YES;
+    return CGRectContainsPoint(CGRectInset(_shape.frame, -10, -3), p); // không lấn xuống thanh tiêu đề
+}
+
+/// Thanh ở mép kéo lên xuống được, để tránh chỗ đang che.
+- (void)drag:(UIPanGestureRecognizer *)pan {
+    if (_place != HTButtonEdge) return;
+    UIView *root = self.superview;
+    CGFloat low = _insets.top + 48, high = root.bounds.size.height - _insets.bottom - 60 - kTabHeight;
+    if (high <= low) return;
+    _dragging = pan.state == UIGestureRecognizerStateBegan || pan.state == UIGestureRecognizerStateChanged;
+    CGRect f = self.frame;
+    f.origin.y = MIN(MAX(f.origin.y + [pan translationInView:root].y, low), high);
+    self.frame = f;
+    [pan setTranslation:CGPointZero inView:root];
+    if (!_dragging) [NSUserDefaults.standardUserDefaults setDouble:(f.origin.y - low) / (high - low) forKey:kEdgeKey];
 }
 
 - (void)setHighlighted:(BOOL)highlighted {

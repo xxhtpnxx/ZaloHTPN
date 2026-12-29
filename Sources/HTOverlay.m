@@ -44,7 +44,9 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     UIView *_cover;
     __weak UIWindow *_previousKey;
     NSString *_buttonState;
-    HTIsland *_island;
+    HTFixedButton *_fixed;
+    HTButtonPlace _shownPlace;
+    NSString *_doneKey; // chat đã có thẻ kèm SĐT, khỏi quét
     BOOL _inChat, _dragging;
     NSUInteger _tick;
     BOOL _authenticating;
@@ -70,13 +72,13 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     [_button addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
     UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(hold:)];
     [self.view addSubview:_button];
-    _island = [HTIsland new];
-    _island.accessibilityLabel = @"Khách hàng";
-    _island.accessibilityHint = @"Nhấn giữ để mở danh sách khách";
-    [_island addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
-    [_island addGestureRecognizer:hold];
-    [_island showImage:_button.configuration.image color:UIColor.systemBlueColor];
-    [self.view addSubview:_island];
+    _fixed = [HTFixedButton new];
+    _fixed.accessibilityLabel = @"Khách hàng";
+    _fixed.accessibilityHint = @"Nhấn giữ để mở danh sách khách";
+    [_fixed addTarget:self action:@selector(open) forControlEvents:UIControlEventTouchUpInside];
+    [_fixed addGestureRecognizer:hold];
+    [_fixed showImage:_button.configuration.image color:UIColor.systemBlueColor];
+    [self.view addSubview:_fixed];
 }
 
 /// Vùng cho phép của tâm nút.
@@ -105,13 +107,14 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     _button.center = [self home];
 }
 
-/// Có đảo và đang bật thì dùng nút ở đảo, cố định cho mọi màn hình; không thì dùng nút nổi kéo được.
+/// Hiện đúng kiểu nút đang chọn. Nút cố định ở cùng một chỗ trên mọi màn hình.
 - (void)chooseButton {
     UIWindow *w = self.view.window;
-    BOOL island = HTIslandEnabled() && HTHasIsland(w);
-    _island.hidden = !island;
-    _button.hidden = island;
-    if (island) [_island placeInWidth:self.view.bounds.size.width safeTop:w.safeAreaInsets.top];
+    _shownPlace = HTPlace(w);
+    BOOL fixed = _shownPlace != HTButtonFloating;
+    _fixed.hidden = !fixed;
+    _button.hidden = fixed;
+    if (fixed) [_fixed place:_shownPlace in:self.view insets:w.safeAreaInsets];
 }
 
 /// Nhấn giữ: vào thẳng danh sách khách, kể cả khi đang ở trong chat đã có thẻ.
@@ -286,16 +289,21 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
 /// Nút đổi sang màu nhãn khi chat đang mở đã có thẻ.
 - (void)refreshButton {
     if (self.presentedViewController || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    // Chế độ nguồn điện thấp: 2 giây kiểm tra một lần thay vì nửa giây.
+    _tick++;
+    if (NSProcessInfo.processInfo.lowPowerModeEnabled && _tick % 4) return;
     HTThread *t = [HTThread currentInScene:self.view.window.windowScene];
     [self setInChat:t != nil];
-    if (_button.hidden != (HTIslandEnabled() && HTHasIsland(self.view.window))) [self chooseButton]; // vừa đổi trong cài đặt
-    if (_tick++ % 2 == 0) [HTPhoneScan scanVisible:t scene:self.view.window.windowScene]; // cộng dồn khi người dùng cuộn chat
+    if (_shownPlace != HTPlace(self.view.window)) [self chooseButton]; // vừa đổi trong cài đặt
+    BOOL done = t.key.length && [t.key isEqualToString:_doneKey];
+    if (_tick % 2 == 0 && !done) [HTPhoneScan scanIfChanged:t scene:self.view.window.windowScene]; // cộng dồn khi người dùng cuộn chat
     BOOL phone = ({ HTSender f = [HTPhoneScan phonesIn:t].firstObject.sender; f == HTSenderCustomer || f == HTSenderProfile; });
     NSString *state = [NSString stringWithFormat:@"%d|%lu|%@|%@|%@", phone, (unsigned long)HTStore.shared.revision, t.key ?: @"-", t.title ?: @"-", t.link ?: @"-"];
     if ([state isEqualToString:_buttonState]) return;
     _buttonState = state;
-    if (t) [HTPhoneScan scanHistory:t done:nil]; // xong thì lần kiểm tra kế sẽ đổi biểu tượng nút
     HTCustomer *c = t ? HTExactMatch(t, [HTStore.shared allCustomers:nil] ?: @[]) : nil;
+    _doneKey = c.phone.length ? t.key : nil;
+    if (t && !_doneKey) [HTPhoneScan scanHistory:t done:nil]; // xong thì lần kiểm tra kế sẽ đổi biểu tượng nút
     if (c && t.title.length && ![t.title isEqualToString:c.threadTitle]) [HTStore.shared setThreadTitle:t.title for:c];
     UIButtonConfiguration *cfg = _button.configuration;
     // Khách vừa cho số mà thẻ chưa có số: đổi biểu tượng để nhắc.
@@ -303,9 +311,9 @@ static NSArray<HTCustomer *> *HTPossibleMatches(HTThread *t, NSArray<HTCustomer 
     cfg.image = [UIImage systemImageNamed:remind ? @"phone.fill.badge.plus" : c ? @"person.crop.circle.badge.checkmark" : t ? @"person.crop.circle.badge.plus" : @"person.text.rectangle"];
     cfg.baseBackgroundColor = c ? HTColor([HTStore.shared labelWithID:c.labelID].rgb) : UIColor.systemBlueColor;
     _button.configuration = cfg;
-    [_island showImage:cfg.image color:remind ? UIColor.systemGreenColor : cfg.baseBackgroundColor];
+    [_fixed showImage:cfg.image color:remind ? UIColor.systemGreenColor : cfg.baseBackgroundColor];
     _button.accessibilityLabel = remind ? @"Đã thấy số điện thoại khách gửi, mở thẻ" : c ? @"Mở thẻ khách của chat này" : t ? @"Thêm khách từ chat này" : @"Khách hàng";
-    _island.accessibilityLabel = _button.accessibilityLabel;
+    _fixed.accessibilityLabel = _button.accessibilityLabel;
 }
 
 - (void)showCard:(HTEditViewController *)card {

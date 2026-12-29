@@ -356,6 +356,11 @@ static NSString *HTShortWhen(NSDate *date) {
     [self.tableView reloadData];
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (_moreItem) [self rebuildMenu]; // lúc này mới biết máy có đảo không
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     UIUserInterfaceStyle style = HTStyle() ?: UITraitCollection.currentTraitCollection.userInterfaceStyle;
@@ -384,15 +389,24 @@ static NSString *HTShortWhen(NSDate *date) {
         [weakSelf rebuildMenu];
     }];
     lock.state = HTLockEnabled() ? UIMenuElementStateOn : UIMenuElementStateOff;
-    UIAction *island = [UIAction actionWithTitle:@"Nút ở Dynamic Island" image:[UIImage systemImageNamed:@"capsule.fill"]
-                                      identifier:nil handler:^(__kindof UIAction *a) {
-        HTSetIslandEnabled(!HTIslandEnabled());
-        [weakSelf rebuildMenu];
-    }];
-    island.state = HTIslandEnabled() ? UIMenuElementStateOn : UIMenuElementStateOff;
+    NSMutableArray *places = [NSMutableArray array];
+    HTButtonPlace current = HTPlace(self.view.window);
+    NSArray *kinds = @[@[@"Dưới đảo", @"capsule.fill", @(HTButtonUnderIsland)], @[@"Mép phải", @"sidebar.right", @(HTButtonEdge)],
+                       @[@"Nút nổi kéo tự do", @"circle.dotted", @(HTButtonFloating)]];
+    for (NSArray *k in kinds) {
+        HTButtonPlace place = [k[2] integerValue];
+        if (place == HTButtonUnderIsland && self.view.window && !HTHasIsland(self.view.window)) continue;
+        UIAction *a = [UIAction actionWithTitle:k[0] image:[UIImage systemImageNamed:k[1]] identifier:nil handler:^(__kindof UIAction *x) {
+            HTSetPlace(place);
+            [weakSelf rebuildMenu];
+        }];
+        a.state = place == current ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [places addObject:a];
+    }
+    UIMenu *where = [UIMenu menuWithTitle:@"Vị trí nút mở" image:[UIImage systemImageNamed:@"hand.tap"] identifier:nil options:0 children:places];
     UIAction *diag = [UIAction actionWithTitle:@"Copy thông tin chẩn đoán" image:[UIImage systemImageNamed:@"stethoscope"]
                                     identifier:nil handler:^(__kindof UIAction *a) { [weakSelf copyDiagnostics]; }];
-    _moreItem.menu = [UIMenu menuWithChildren:@[[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[backup, restore]], csv, lock, island, diag]];
+    _moreItem.menu = [UIMenu menuWithChildren:@[[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[backup, restore]], csv, lock, where, diag]];
 }
 
 - (void)copyDiagnostics {

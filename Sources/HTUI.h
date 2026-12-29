@@ -12,9 +12,14 @@ void HTSetLockEnabled(BOOL enabled);
 /// Sáng hoặc tối theo lựa chọn của người dùng; chưa chọn thì theo máy.
 UIUserInterfaceStyle HTStyle(void);
 void HTSetDark(BOOL dark, UIWindow *_Nullable window);
-/// Nút ôm quanh Dynamic Island (mặc định) hay nút nổi kéo được.
-BOOL HTIslandEnabled(void);
-void HTSetIslandEnabled(BOOL enabled);
+typedef NS_ENUM(NSInteger, HTButtonPlace) {
+    HTButtonUnderIsland = 0, // hình tròn ngay dưới đảo (mặc định)
+    HTButtonEdge,            // thanh mảnh ở mép phải, kéo lên xuống được
+    HTButtonFloating,        // nút nổi kéo tự do
+};
+/// Chỗ đặt nút theo lựa chọn; máy không có đảo mà chọn dưới đảo thì dùng nút nổi.
+HTButtonPlace HTPlace(UIWindow *_Nullable window);
+void HTSetPlace(HTButtonPlace place);
 /// Máy này có Dynamic Island không.
 BOOL HTHasIsland(UIWindow *_Nullable window);
 void HTCall(NSString *phone);

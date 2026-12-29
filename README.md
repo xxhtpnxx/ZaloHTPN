@@ -30,5 +30,10 @@ cuộn đoạn chat phía sau thẻ. Tất cả chạy trong máy; chỉ giữ l
 
 ## Nút mở
 
-Máy có Dynamic Island: viền màu quanh đảo và biểu tượng nhỏ ngay dưới, cố định ở mọi màn hình. Chạm để mở thẻ của chat đang xem,
-nhấn giữ để vào thẳng danh sách khách. Muốn dùng nút nổi kéo được như trước: danh sách khách → **⋯ → Nút ở Dynamic Island**.
+Chọn ở danh sách khách → **⋯ → Vị trí nút mở**:
+
+- **Dưới đảo** (mặc định): hình tròn ngay dưới Dynamic Island, cùng một chỗ trên mọi màn hình
+- **Mép phải**: thanh mảnh, kéo lên xuống được
+- **Nút nổi kéo tự do**
+
+Chạm để mở thẻ của chat đang xem, nhấn giữ (hai kiểu đầu) để vào thẳng danh sách khách.
