@@ -72,7 +72,7 @@ static NSString *HTShortWhen(NSDate *date) {
 @property (nonatomic, copy) void (^onChat)(void);
 @property (nonatomic, copy) void (^onLabel)(int64_t labelID);
 /// Danh sách gộp: ghi rõ khách bên nào, ghi chú nằm riêng một hàng.
-@property (nonatomic) BOOL tagged;
+@property (nonatomic, readonly) BOOL tagged;
 - (void)show:(HTCustomer *)c date:(NSDate *)date;
 @end
 
@@ -81,8 +81,6 @@ static NSString *HTShortWhen(NSDate *date) {
     UIImageView *_photo, *_dot;
     UILabel *_name, *_note, *_corner;
     UIButton *_chat, *_phone, *_pick;
-    UIStackView *_text, *_under;
-    UIView *_tagBox;
     UILabel *_tag;
     NSString *_number;
     NSString *_file;
@@ -136,50 +134,26 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         top.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, 0, 4, 0);
         _phone = [self icon:@selector(call)];
         _chat = [self icon:@selector(chat)];
-        UIStackView *under = [[UIStackView alloc] initWithArrangedSubviews:@[_note, _phone, _chat]];
-        under.alignment = UIStackViewAlignmentCenter;
-        under.spacing = 7;
-        UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[top, under]];
-        text.axis = UILayoutConstraintAxisVertical;
-        _text = text;
-        _under = under;
-        _tag = [UILabel new];
-        _tag.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
-        _tag.textColor = UIColor.whiteColor;
-        _tag.textAlignment = NSTextAlignmentCenter;
-        _tag.clipsToBounds = YES;
-        _tag.layer.cornerRadius = 5;
-        _tag.translatesAutoresizingMaskIntoConstraints = NO;
-        _tagBox = [UIView new];
-        [_tagBox addSubview:_tag];
-        [NSLayoutConstraint activateConstraints:@[
-            [_tag.leadingAnchor constraintEqualToAnchor:_tagBox.leadingAnchor], [_tag.centerYAnchor constraintEqualToAnchor:_tagBox.centerYAnchor],
-            [_tag.widthAnchor constraintEqualToConstant:44], [_tag.heightAnchor constraintEqualToConstant:19],
-            [_tagBox.widthAnchor constraintGreaterThanOrEqualToConstant:44], [_tagBox.heightAnchor constraintEqualToConstant:32],
-        ]];
-        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_photo, text]];
-        row.spacing = 10;
-        row.alignment = UIStackViewAlignmentCenter;
-        row.translatesAutoresizingMaskIntoConstraints = _card.translatesAutoresizingMaskIntoConstraints = NO;
+        _tagged = [reuse isEqualToString:@"merged"];
+        _card.translatesAutoresizingMaskIntoConstraints = NO;
         UIView *c = self.contentView;
         [c addSubview:_card];
-        [_card addSubview:row];
+        [NSLayoutConstraint activateConstraints:@[
+            [_photo.widthAnchor constraintEqualToConstant:42],
+            [_photo.heightAnchor constraintEqualToConstant:42],
+            [_card.topAnchor constraintEqualToAnchor:c.topAnchor constant:4],
+            [_card.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-4],
+            [_card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:10],
+            [_card.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-10],
+        ]];
+        if (_tagged) [self layoutMerged:top];
+        else [self layoutCompact:top];
         _pick = [UIButton buttonWithType:UIButtonTypeCustom]; // phủ lên nhãn ở góc, chạm để đổi nhãn
         _pick.showsMenuAsPrimaryAction = YES;
         _pick.translatesAutoresizingMaskIntoConstraints = NO;
         [_card addSubview:_pick];
         [NSLayoutConstraint activateConstraints:@[
-            [_photo.widthAnchor constraintEqualToConstant:42],
-            [_photo.heightAnchor constraintEqualToConstant:42],
             [_corner.widthAnchor constraintLessThanOrEqualToAnchor:_card.widthAnchor multiplier:0.45],
-            [_card.topAnchor constraintEqualToAnchor:c.topAnchor constant:4],
-            [_card.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-4],
-            [_card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:10],
-            [_card.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-10],
-            [row.topAnchor constraintEqualToAnchor:_card.topAnchor constant:8],
-            [row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-8],
-            [row.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
-            [row.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-10],
             [_pick.leadingAnchor constraintEqualToAnchor:_dot.leadingAnchor constant:-8],
             [_pick.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor],
             [_pick.topAnchor constraintEqualToAnchor:_card.topAnchor],
@@ -189,22 +163,66 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     return self;
 }
 
+/// Một app: ghi chú và nút cùng hàng.
+- (void)layoutCompact:(UIView *)top {
+    UIStackView *under = [[UIStackView alloc] initWithArrangedSubviews:@[_note, _phone, _chat]];
+    under.alignment = UIStackViewAlignmentCenter;
+    under.spacing = 7;
+    UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[top, under]];
+    text.axis = UILayoutConstraintAxisVertical;
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_photo, text]];
+    row.spacing = 10;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [_card addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [row.topAnchor constraintEqualToAnchor:_card.topAnchor constant:8],
+        [row.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-8],
+        [row.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
+        [row.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-10],
+    ]];
+}
+
+/// Gộp hai app: tên; ghi chú trọn hàng; rồi tới Mess hoặc Zalo và các nút. Neo thẳng từng phần vào khung.
+- (void)layoutMerged:(UIView *)top {
+    _tag = [UILabel new];
+    _tag.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    _tag.textColor = UIColor.whiteColor;
+    _tag.textAlignment = NSTextAlignmentCenter;
+    _tag.clipsToBounds = YES;
+    _tag.layer.cornerRadius = 5;
+    for (UIView *v in @[_photo, top, _note, _tag, _phone, _chat]) {
+        v.translatesAutoresizingMaskIntoConstraints = NO;
+        [_card addSubview:v];
+    }
+    // Lúc bảng đang đo chiều cao, khung có thể tạm thấp hơn nội dung; để mép dưới nhường thay vì phá các mép khác.
+    NSLayoutConstraint *bottom = [_chat.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-8];
+    bottom.priority = 999;
+    [NSLayoutConstraint activateConstraints:@[
+        [_photo.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
+        [_photo.topAnchor constraintEqualToAnchor:_card.topAnchor constant:10],
+        [top.topAnchor constraintEqualToAnchor:_card.topAnchor constant:8],
+        [top.leadingAnchor constraintEqualToAnchor:_photo.trailingAnchor constant:10],
+        [top.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-10],
+        [_note.topAnchor constraintEqualToAnchor:top.bottomAnchor],
+        [_note.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
+        [_note.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
+        [_chat.topAnchor constraintEqualToAnchor:_note.bottomAnchor constant:6],
+        [_chat.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
+        [_phone.centerYAnchor constraintEqualToAnchor:_chat.centerYAnchor],
+        [_phone.trailingAnchor constraintEqualToAnchor:_chat.leadingAnchor constant:-7],
+        [_tag.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
+        [_tag.centerYAnchor constraintEqualToAnchor:_chat.centerYAnchor],
+        [_tag.widthAnchor constraintEqualToConstant:44],
+        [_tag.heightAnchor constraintEqualToConstant:19],
+        bottom,
+    ]];
+    [_note setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
+}
+
 - (void)setHighlighted:(BOOL)highlighted animated:(BOOL)animated {
     [super setHighlighted:highlighted animated:animated];
     _card.backgroundColor = HTFrameInk(highlighted ? HTInkPressed : HTInkFill);
-}
-
-- (void)setTagged:(BOOL)tagged {
-    if (tagged == _tagged) return;
-    _tagged = tagged;
-    if (tagged) {
-        [_text insertArrangedSubview:_note atIndex:1];
-        [_under insertArrangedSubview:_tagBox atIndex:0];
-        [_text setCustomSpacing:4 afterView:_note];
-    } else {
-        [_tagBox removeFromSuperview];
-        [_under insertArrangedSubview:_note atIndex:0];
-    }
 }
 
 - (void)call { HTCall(_number); }
@@ -220,7 +238,10 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     HTLabel *label = c.foreignLabel ?: [HTStore.shared labelWithID:c.labelID];
     _dot.image = [[UIImage systemImageNamed:@"circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:7]]
         imageWithTintColor:HTColor(label.rgb) renderingMode:UIImageRenderingModeAlwaysOriginal];
-    _name.text = c.name.length ? c.name : c.phone;
+    // Đặt kèm phông và màu trong chữ để không bị kiểu chữ chung của app chủ đè lên.
+    _name.attributedText = [[NSAttributedString alloc] initWithString:c.name.length ? c.name : c.phone
+        attributes:@{NSFontAttributeName: HTFont(16.5, UIFontWeightSemibold), NSForegroundColorAttributeName: HTFrameInk(HTInkName)}];
+    _name.lineBreakMode = NSLineBreakByTruncatingTail;
     _corner.text = [NSString stringWithFormat:@"%@ · %@", label.name, HTShortWhen(date)];
 
     _pick.hidden = !self.onLabel;
@@ -402,6 +423,9 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     self.tableView.tableHeaderView = [self header];
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
     [self.tableView registerClass:HTCustomerCell.class forCellReuseIdentifier:@"c"];
+    [self.tableView registerClass:HTCustomerCell.class forCellReuseIdentifier:@"merged"];
+    self.tableView.rowHeight = UITableViewAutomaticDimension; // app chủ có thể đã đổi mặc định
+    self.tableView.estimatedRowHeight = 90;
 
     _empty = [UILabel new];
     _empty.numberOfLines = 0;
@@ -998,11 +1022,10 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section { return _shown.count; }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    HTCustomerCell *cell = [tableView dequeueReusableCellWithIdentifier:@"c" forIndexPath:indexPath];
+    HTCustomerCell *cell = [tableView dequeueReusableCellWithIdentifier:_merged ? @"merged" : @"c" forIndexPath:indexPath];
     HTCustomer *c = _shown[indexPath.row];
     __weak typeof(self) weakSelf = self;
     cell.onChat = self.onPick ? nil : ^{ [weakSelf chatFor:c]; };
-    cell.tagged = _merged;
     cell.onLabel = self.onPick || c.foreignLabel ? nil : ^(int64_t labelID) { [weakSelf move:c to:labelID]; };
     [cell show:c date:[self dateOf:c]];
     return cell;
