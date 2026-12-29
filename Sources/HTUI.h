@@ -136,6 +136,8 @@ void HTSetLabelHidden(int64_t labelID, BOOL hidden);
 @property (nonatomic) BOOL showsAll;       // mục Đang theo có id -1
 @property (nonatomic, copy, nullable) NSDictionary<NSNumber *, NSNumber *> *counts;
 @property (nonatomic, readonly) CGFloat gridHeight;
+/// Lưới còn ô trống ở hàng cuối, và ô đó đang là nút thêm nhãn.
+@property (nonatomic, readonly) BOOL hasAddSlot;
 - (void)addLabel;
 @property (nonatomic) int64_t selectedID;
 @property (nonatomic, copy, nullable) void (^onPick)(int64_t labelID);

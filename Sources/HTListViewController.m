@@ -96,10 +96,11 @@ static HTCustomer *HTNewer(HTCustomer *c) {
 - (UIButton *)icon:(SEL)action {
     UIButton *b = [HTMiniButton buttonWithType:UIButtonTypeSystem];
     b.layer.cornerRadius = 8;
+    BOOL slim = [self.reuseIdentifier isEqualToString:@"merged"];
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    NSLayoutConstraint *w = [b.widthAnchor constraintEqualToConstant:40];
+    NSLayoutConstraint *w = [b.widthAnchor constraintEqualToConstant:slim ? 38 : 40];
     w.priority = 999; // nhường khi nút bị ẩn
-    [NSLayoutConstraint activateConstraints:@[w, [b.heightAnchor constraintEqualToConstant:32]]];
+    [NSLayoutConstraint activateConstraints:@[w, [b.heightAnchor constraintEqualToConstant:slim ? 28 : 32]]];
     return b;
 }
 
@@ -142,7 +143,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         _phone = [self icon:@selector(call)];
         _chat = [self icon:@selector(chat)];
         _tagged = [reuse isEqualToString:@"merged"];
-        _size = _tagged ? 58 : 42;
+        _size = _tagged ? 44 : 42;
         _letter = [UILabel new]; // chữ cái đầu khi chưa có ảnh
         _letter.textColor = UIColor.whiteColor;
         _letter.font = [UIFont systemFontOfSize:_size * 0.42 weight:UIFontWeightSemibold];
@@ -156,8 +157,8 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
             [_photo.heightAnchor constraintEqualToConstant:_size],
             [_letter.centerXAnchor constraintEqualToAnchor:_photo.centerXAnchor],
             [_letter.centerYAnchor constraintEqualToAnchor:_photo.centerYAnchor],
-            [_card.topAnchor constraintEqualToAnchor:c.topAnchor constant:4],
-            [_card.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-4],
+            [_card.topAnchor constraintEqualToAnchor:c.topAnchor constant:_tagged ? 3 : 4],
+            [_card.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:_tagged ? -3 : -4],
             [_card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:10],
             [_card.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-10],
         ]];
@@ -172,7 +173,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
             [_pick.leadingAnchor constraintEqualToAnchor:_dot.leadingAnchor constant:-8],
             [_pick.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor],
             [_pick.topAnchor constraintEqualToAnchor:_card.topAnchor],
-            [_pick.heightAnchor constraintEqualToConstant:30],
+            [_pick.heightAnchor constraintEqualToConstant:_tagged ? 26 : 30],
         ]];
     }
     return self;
@@ -198,14 +199,15 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     ]];
 }
 
-/// Gộp hai app: ảnh lớn có chữ Mess hoặc Zalo gắn ở mép dưới; bên phải là tên, ghi chú, các nút. Neo thẳng từng phần vào khung.
+/// Gộp hai app: ảnh có chữ Mess hoặc Zalo gắn ở mép dưới; bên phải là tên, rồi ghi chú cùng hàng với các nút.
+/// Thẻ cao 62, ghi chú hai dòng thì giãn thêm. Neo thẳng từng phần vào khung.
 - (void)layoutMerged:(UIView *)top {
     _tag = [UILabel new];
-    _tag.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
+    _tag.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
     _tag.textColor = UIColor.whiteColor;
     _tag.textAlignment = NSTextAlignmentCenter;
     _tag.clipsToBounds = YES;
-    _tag.layer.cornerRadius = 10.5;
+    _tag.layer.cornerRadius = 9.5;
     _tag.layer.borderWidth = 2; // viền cùng màu khung để tách khỏi ảnh
     _other = [self icon:@selector(otherChat)];
     UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[_phone, _chat, _other]];
@@ -214,27 +216,30 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [_card addSubview:v];
     }
-    // Lúc bảng đang đo chiều cao, khung có thể tạm thấp hơn nội dung; để mép dưới nhường thay vì phá các mép khác.
-    NSLayoutConstraint *bottom = [buttons.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-8];
-    bottom.priority = 999;
+    NSLayoutConstraint * (^weak)(NSLayoutConstraint *, UILayoutPriority) = ^(NSLayoutConstraint *c, UILayoutPriority p) { c.priority = p; return c; };
     [NSLayoutConstraint activateConstraints:@[
-        [_photo.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
+        weak([_card.heightAnchor constraintGreaterThanOrEqualToConstant:62], 999),
+        [_photo.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:9],
         [_photo.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor constant:-3],
-        [_photo.topAnchor constraintGreaterThanOrEqualToAnchor:_card.topAnchor constant:9],
-        [top.topAnchor constraintEqualToAnchor:_card.topAnchor constant:8],
+        [top.topAnchor constraintEqualToAnchor:_card.topAnchor constant:5],
         [top.leadingAnchor constraintEqualToAnchor:_photo.trailingAnchor constant:12],
-        [top.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-10],
-        [_note.topAnchor constraintEqualToAnchor:top.bottomAnchor],
+        [top.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-9],
         [_note.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
-        [_note.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
-        [buttons.topAnchor constraintEqualToAnchor:_note.bottomAnchor constant:6],
+        [_note.trailingAnchor constraintEqualToAnchor:buttons.leadingAnchor constant:-8],
+        [_note.centerYAnchor constraintEqualToAnchor:buttons.centerYAnchor],
+        [_note.topAnchor constraintGreaterThanOrEqualToAnchor:top.bottomAnchor constant:-2],
+        [buttons.topAnchor constraintGreaterThanOrEqualToAnchor:top.bottomAnchor constant:-2],
         [buttons.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
-        [buttons.heightAnchor constraintEqualToConstant:32],
+        [buttons.heightAnchor constraintEqualToConstant:28],
+        // Lúc bảng đang đo chiều cao, khung có thể tạm thấp hơn nội dung; để mép dưới nhường thay vì phá các mép khác.
+        weak([_note.bottomAnchor constraintLessThanOrEqualToAnchor:_card.bottomAnchor constant:-7], 999),
+        weak([buttons.bottomAnchor constraintLessThanOrEqualToAnchor:_card.bottomAnchor constant:-7], 999),
+        weak([buttons.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-7], 700), // ghi chú một dòng: nút sát đáy
+        weak([buttons.widthAnchor constraintEqualToConstant:0], 2),                              // không có nút nào thì nhường chỗ cho ghi chú
         [_tag.centerXAnchor constraintEqualToAnchor:_photo.centerXAnchor],
-        [_tag.centerYAnchor constraintEqualToAnchor:_photo.bottomAnchor constant:-3],
-        [_tag.widthAnchor constraintEqualToConstant:48],
-        [_tag.heightAnchor constraintEqualToConstant:21],
-        bottom,
+        [_tag.centerYAnchor constraintEqualToAnchor:_photo.bottomAnchor constant:-2],
+        [_tag.widthAnchor constraintEqualToConstant:46],
+        [_tag.heightAnchor constraintEqualToConstant:19],
     ]];
     [_note setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
 }
@@ -263,7 +268,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         imageWithTintColor:HTColor(label.rgb) renderingMode:UIImageRenderingModeAlwaysOriginal];
     // Đặt kèm phông và màu trong chữ để không bị kiểu chữ chung của app chủ đè lên.
     _name.attributedText = [[NSAttributedString alloc] initWithString:c.name.length ? c.name : c.phone
-        attributes:@{NSFontAttributeName: HTFont(16.5, UIFontWeightSemibold), NSForegroundColorAttributeName: HTFrameInk(HTInkName)}];
+        attributes:@{NSFontAttributeName: HTFont(_tagged ? 16 : 16.5, UIFontWeightSemibold), NSForegroundColorAttributeName: HTFrameInk(HTInkName)}];
     _name.lineBreakMode = NSLineBreakByTruncatingTail;
     _corner.text = [NSString stringWithFormat:@"%@ · %@", label.name, HTShortWhen(date)];
 
@@ -418,7 +423,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     BOOL _byEdit;         // lọc theo ngày sửa thay vì ngày lưu
     NSInteger _picking;   // bảng màu đang mở cho: 0 phần trên, 1 nền quanh khung, 2 khung khách
     UIView *_top, *_topMore, *_edge; // _edge nằm trong khung cắt để hai góc bo liền với nền bên dưới
-    UIStackView *_bar;
+    UIButton *_add;
     UIView *_clip;
     UIButton *_dark;
     UIButton *_palette;
@@ -476,7 +481,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     [self.tableView registerClass:HTCustomerCell.class forCellReuseIdentifier:@"c"];
     [self.tableView registerClass:HTCustomerCell.class forCellReuseIdentifier:@"merged"];
     self.tableView.rowHeight = UITableViewAutomaticDimension; // app chủ có thể đã đổi mặc định
-    self.tableView.estimatedRowHeight = 90;
+    self.tableView.estimatedRowHeight = 70;
 
     _empty = [UILabel new];
     _empty.numberOfLines = 0;
@@ -526,8 +531,8 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     __weak typeof(self) weakSelf = self;
     _when = [self box:@"Mọi lúc" symbol:@"calendar"];
     _when.showsMenuAsPrimaryAction = YES;
-    UIButton *add = [self box:@"Thêm nhãn" symbol:@"tag"];
-    [add addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+    _add = [self box:@"Thêm nhãn" symbol:@"tag"];
+    [_add addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
         typeof(self) me = weakSelf;
         if (me) [me->_chips addLabel];
     }] forControlEvents:UIControlEventTouchUpInside];
@@ -536,11 +541,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     _palette.showsMenuAsPrimaryAction = YES;
     _dark = [self box:@"" symbol:@"moon.fill"];
     [_dark addTarget:self action:@selector(toggleDark) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *pair = [[UIStackView alloc] initWithArrangedSubviews:@[_palette, _dark]];
-    _bar = [[UIStackView alloc] initWithArrangedSubviews:@[_when, add, pair]];
-    pair.spacing = _bar.spacing = 8;
-    pair.distribution = _bar.distribution = UIStackViewDistributionFillEqually;
-    [box addSubview:_bar];
+    for (UIView *v in @[_when, _add, _palette, _dark]) [box addSubview:v];
     _source = [[UISegmentedControl alloc] initWithItems:@[@"Cả hai", @"Mess", @"Zalo"]];
     _source.selectedSegmentIndex = 0;
     _dup = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -563,7 +564,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 /// Chiều cao phần đầu đổi theo số nhãn.
 - (void)layoutHeader {
     CGFloat w = self.tableView.bounds.size.width, grid = _chips.gridHeight;
-    if (!_bar || w < 100) return;
+    if (!_when || w < 100) return;
     CGFloat first = _merged ? 46 : 0, extra = _asks.count ? 46 : 0, height = first + grid + 38 + extra + 12 + 8;
     _dup.hidden = !_asks.count;
     _dup.frame = CGRectMake(10, first + grid + 46, w - 20, 38);
@@ -572,7 +573,16 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     BOOL changed = fabs(_top.frame.size.height - height) > 0.5 || fabs(_top.frame.size.width - w) > 0.5;
     if (changed) _top.frame = CGRectMake(0, 0, w, height);
     _chips.frame = CGRectMake(0, first, w, grid);
-    _bar.frame = CGRectMake(10, first + grid, w - 20, 38);
+    // Lưới nhãn còn ô trống thì "Thêm nhãn" nằm ở đó, hàng này chia ba cho ba nút còn lại.
+    CGFloat column = floor((w - 36) / 3), y = first + grid;
+    CGRect (^at)(CGFloat, CGFloat) = ^(CGFloat x, CGFloat width) { return CGRectMake(10 + x, y, width, 38); };
+    BOOL moved = _chips.hasAddSlot;
+    _add.hidden = moved;
+    _when.frame = at(0, column);
+    _add.frame = at(column + 8, column);
+    CGFloat half = floor((column - 8) / 2);
+    _palette.frame = moved ? at(column + 8, column) : at(2 * (column + 8), half);
+    _dark.frame = moved ? at(2 * (column + 8), column) : at(2 * (column + 8) + column - half, half);
     _clip.frame = CGRectMake(0, height - 8, w, 8);
     _edge.frame = CGRectMake(0, 0, w, 40);
     if (changed) self.tableView.tableHeaderView = _top; // gán lại để bảng nhận chiều cao mới

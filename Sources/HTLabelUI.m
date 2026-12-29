@@ -76,6 +76,10 @@ static UIImage *HTSmallDot(uint32_t rgb) {
 
 /// Tối đa 3 hàng; nhiều nhãn hơn thì lưới rộng ra và vuốt ngang.
 - (NSUInteger)gridRows { return MIN(3u, (HTStore.shared.labels.count + 1 + 2) / 3); }
+- (BOOL)hasAddSlot {
+    NSUInteger n = HTStore.shared.labels.count + 1;
+    return n < 9 && n % 3;
+}
 - (CGFloat)gridHeight { return 2 + self.gridRows * (kBoxHeight + kBoxGap); }
 
 - (void)layoutSubviews {
@@ -201,7 +205,16 @@ static UIImage *HTSmallDot(uint32_t rgb) {
         if (_showsAll) [self box:b title:l.name count:_counts[@(rowID)].integerValue selected:_selectedID == rowID];
         [self add:b title:l.name image:YES];
     }
-    if (_showsAll) { [self layoutGrid]; return; }
+    if (_showsAll) {
+        if (self.hasAddSlot) {
+            UIButton *b = [self chip:@"Thêm nhãn" image:[UIImage systemImageNamed:@"tag"] selected:NO color:UIColor.systemBlueColor action:^{ [weakSelf addLabel]; }];
+            [self box:b title:@"Thêm nhãn" count:0 selected:NO];
+            b.accessibilityLabel = @"Thêm nhãn";
+            [self add:b title:@"Thêm nhãn" image:YES];
+        }
+        [self layoutGrid];
+        return;
+    }
     [self add:[self chip:@"Thêm nhãn" image:[UIImage systemImageNamed:@"plus"] selected:NO color:UIColor.systemBlueColor
                   action:^{ [weakSelf edit:nil]; }] title:@"Thêm nhãn" image:YES];
     [self layoutChips];
