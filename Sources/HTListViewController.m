@@ -81,7 +81,8 @@ static NSString *HTShortWhen(NSDate *date) {
     UIImageView *_photo, *_dot;
     UILabel *_name, *_note, *_corner;
     UIButton *_chat, *_phone, *_pick;
-    UILabel *_tag;
+    UILabel *_tag, *_letter;
+    CGFloat _size; // cạnh ảnh đại diện
     NSString *_number;
     NSString *_file;
 }
@@ -135,12 +136,20 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         _phone = [self icon:@selector(call)];
         _chat = [self icon:@selector(chat)];
         _tagged = [reuse isEqualToString:@"merged"];
+        _size = _tagged ? 58 : 42;
+        _letter = [UILabel new]; // chữ cái đầu khi chưa có ảnh
+        _letter.textColor = UIColor.whiteColor;
+        _letter.font = [UIFont systemFontOfSize:_size * 0.42 weight:UIFontWeightSemibold];
+        _letter.translatesAutoresizingMaskIntoConstraints = NO;
+        [_photo addSubview:_letter];
         _card.translatesAutoresizingMaskIntoConstraints = NO;
         UIView *c = self.contentView;
         [c addSubview:_card];
         [NSLayoutConstraint activateConstraints:@[
-            [_photo.widthAnchor constraintEqualToConstant:42],
-            [_photo.heightAnchor constraintEqualToConstant:42],
+            [_photo.widthAnchor constraintEqualToConstant:_size],
+            [_photo.heightAnchor constraintEqualToConstant:_size],
+            [_letter.centerXAnchor constraintEqualToAnchor:_photo.centerXAnchor],
+            [_letter.centerYAnchor constraintEqualToAnchor:_photo.centerYAnchor],
             [_card.topAnchor constraintEqualToAnchor:c.topAnchor constant:4],
             [_card.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-4],
             [_card.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:10],
@@ -183,14 +192,15 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     ]];
 }
 
-/// Gộp hai app: tên; ghi chú trọn hàng; rồi tới Mess hoặc Zalo và các nút. Neo thẳng từng phần vào khung.
+/// Gộp hai app: ảnh lớn có chữ Mess hoặc Zalo gắn ở mép dưới; bên phải là tên, ghi chú, các nút. Neo thẳng từng phần vào khung.
 - (void)layoutMerged:(UIView *)top {
     _tag = [UILabel new];
     _tag.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
     _tag.textColor = UIColor.whiteColor;
     _tag.textAlignment = NSTextAlignmentCenter;
     _tag.clipsToBounds = YES;
-    _tag.layer.cornerRadius = 5;
+    _tag.layer.cornerRadius = 10.5;
+    _tag.layer.borderWidth = 2; // viền cùng màu khung để tách khỏi ảnh
     for (UIView *v in @[_photo, top, _note, _tag, _phone, _chat]) {
         v.translatesAutoresizingMaskIntoConstraints = NO;
         [_card addSubview:v];
@@ -200,9 +210,10 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     bottom.priority = 999;
     [NSLayoutConstraint activateConstraints:@[
         [_photo.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:10],
-        [_photo.topAnchor constraintEqualToAnchor:_card.topAnchor constant:10],
+        [_photo.centerYAnchor constraintEqualToAnchor:_card.centerYAnchor constant:-3],
+        [_photo.topAnchor constraintGreaterThanOrEqualToAnchor:_card.topAnchor constant:9],
         [top.topAnchor constraintEqualToAnchor:_card.topAnchor constant:8],
-        [top.leadingAnchor constraintEqualToAnchor:_photo.trailingAnchor constant:10],
+        [top.leadingAnchor constraintEqualToAnchor:_photo.trailingAnchor constant:12],
         [top.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-10],
         [_note.topAnchor constraintEqualToAnchor:top.bottomAnchor],
         [_note.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
@@ -211,10 +222,10 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         [_chat.trailingAnchor constraintEqualToAnchor:top.trailingAnchor],
         [_phone.centerYAnchor constraintEqualToAnchor:_chat.centerYAnchor],
         [_phone.trailingAnchor constraintEqualToAnchor:_chat.leadingAnchor constant:-7],
-        [_tag.leadingAnchor constraintEqualToAnchor:top.leadingAnchor],
-        [_tag.centerYAnchor constraintEqualToAnchor:_chat.centerYAnchor],
-        [_tag.widthAnchor constraintEqualToConstant:44],
-        [_tag.heightAnchor constraintEqualToConstant:19],
+        [_tag.centerXAnchor constraintEqualToAnchor:_photo.centerXAnchor],
+        [_tag.centerYAnchor constraintEqualToAnchor:_photo.bottomAnchor constant:-3],
+        [_tag.widthAnchor constraintEqualToConstant:48],
+        [_tag.heightAnchor constraintEqualToConstant:21],
         bottom,
     ]];
     [_note setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisVertical];
@@ -284,6 +295,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         UIColor *brand = HTColor(zalo ? 0x0B63E5 : 0x7A35E0);
         _tag.text = zalo ? @"Zalo" : @"Mess";
         _tag.backgroundColor = brand;
+        _tag.layer.borderColor = HTFrameInk(HTInkFill).CGColor;
         _phone.backgroundColor = HTColor(0x23794A);
         _phone.tintColor = UIColor.whiteColor;
         if (linked) { _chat.backgroundColor = brand; _chat.tintColor = UIColor.whiteColor; }
@@ -293,16 +305,25 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
 
     // Ưu tiên ảnh đại diện (tròn); chưa có thì dùng ảnh đầu tiên trong thẻ (bo góc).
     _file = c.avatar.length ? c.avatar : c.photos.firstObject;
-    _photo.layer.cornerRadius = c.avatar.length || !_file ? 21 : 9;
-    _photo.image = [UIImage systemImageNamed:@"person.fill"];
-    _photo.contentMode = UIViewContentModeCenter;
+    _photo.layer.cornerRadius = c.avatar.length || !_file ? _size / 2 : 9;
+    _photo.image = nil;
+    // Trong lúc chờ ảnh, hoặc chưa có ảnh: chữ cái đầu của tên trên nền màu, mỗi tên một màu cố định.
+    static const uint32_t shades[] = {0x3F6E9E, 0x8A5A9C, 0x2F7D6B, 0xA5593B, 0x5B6B2F, 0x9A4560};
+    NSString *who = _name.text ?: @"", *last = [[who stringByTrimmingCharactersInSet:space] componentsSeparatedByString:@" "].lastObject;
+    unsigned sum = 0;
+    for (NSUInteger i = 0; i < who.length; i++) sum += [who characterAtIndex:i];
+    _letter.text = last.length ? [last substringWithRange:[last rangeOfComposedCharacterSequenceAtIndex:0]].uppercaseString : @"";
+    _letter.hidden = NO;
+    _photo.backgroundColor = HTColor(shades[sum % 6]);
     if (!_file) return;
     NSString *file = _file;
     __weak typeof(self) weakSelf = self;
     HTPhotoLoad(file, 260, ^(UIImage *image) {
         typeof(self) me = weakSelf;
         if (!image || !me || ![me->_file isEqualToString:file]) return;
-        me->_photo.contentMode = UIViewContentModeScaleAspectFill;
+        me->_photo.contentMode = UIViewContentModeScaleAspectFill; // phủ kín, cắt giữa, không kéo giãn
+        me->_letter.hidden = YES;
+        me->_photo.backgroundColor = HTFrameInk(HTInkPhoto);
         me->_photo.image = image;
     });
 }

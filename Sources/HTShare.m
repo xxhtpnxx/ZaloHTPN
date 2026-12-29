@@ -156,21 +156,43 @@ NSArray<HTCustomer *> *HTShareOther(void) {
 
 #pragma mark - Chuyển app
 
+static NSString *const kOtherBundle = @"com.facebook.Messenger";
+static NSString *gOpened = @"chưa thử";
+
+/// Mở đúng app theo mã, không qua link: máy có thể cài thêm bản nhân đôi (Zalo2…) cùng nhận một link.
+static void HTOpenByID(NSString *bundle) {
+    Class ws = NSClassFromString(@"LSApplicationWorkspace");
+    SEL shared = NSSelectorFromString(@"defaultWorkspace"), open = NSSelectorFromString(@"openApplicationWithBundleID:");
+    id space = [ws respondsToSelector:shared] ? ((id (*)(id, SEL))[ws methodForSelector:shared])(ws, shared) : nil;
+    if ([space respondsToSelector:open]) ((BOOL (*)(id, SEL, id))[space methodForSelector:open])(space, open, bundle);
+}
+
+/// Thử lần lượt từng cách; sau 1,2 giây mà app này vẫn đang mở thì coi như cách đó không được.
+static void HTTrySwitch(NSArray *steps, NSUInteger i, void (^failed)(void)) {
+    if (i >= steps.count) { gOpened = @"không cách nào được"; failed(); return; }
+    void (^step)(void (^)(void)) = steps[i];
+    step(^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive) { HTTrySwitch(steps, i + 1, failed); return; }
+            gOpened = [NSString stringWithFormat:@"cách %lu", (unsigned long)i + 1];
+        });
+    });
+}
+
 void HTShareOpen(HTCustomer *c, BOOL card, UIViewController *from) {
     NSDictionary *d = @{@"id": @(c.rowID), @"card": @(card), @"time": @(NSDate.date.timeIntervalSince1970)};
     if (!HTWrite([NSJSONSerialization dataWithJSONObject:d options:0 error:nil], HTRequestFile(kOther))) {
         HTShowError(from, @"Không ghi được vào thư mục chung", nil);
         return;
     }
-    [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"fb-messenger://"] options:@{} completionHandler:^(BOOL ok) {
-        if (ok) return;
-        // Cách dự phòng: nhờ hệ thống mở theo mã app.
-        Class ws = NSClassFromString(@"LSApplicationWorkspace");
-        SEL shared = NSSelectorFromString(@"defaultWorkspace"), open = NSSelectorFromString(@"openApplicationWithBundleID:");
-        id space = [ws respondsToSelector:shared] ? ((id (*)(id, SEL))[ws methodForSelector:shared])(ws, shared) : nil;
-        if ([space respondsToSelector:open] && ((BOOL (*)(id, SEL, id))[space methodForSelector:open])(space, open, @"com.facebook.Messenger")) return;
-        HTShowError(from, [NSString stringWithFormat:@"Không chuyển sang %@ được", HTOtherApp], nil);
-    }];
+    HTTrySwitch(@[
+        ^(void (^done)(void)) { HTOpenByID(kOtherBundle); done(); },
+        ^(void (^done)(void)) {
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:@"fb-messenger://"] options:@{} completionHandler:^(BOOL ok) { done(); }];
+        },
+    ], 0, ^{
+        HTShowError(from, [NSString stringWithFormat:@"Không tự chuyển sang %@ được. Bạn mở %@ trong vòng 1 phút, tweak sẽ tự vào đúng chat.", HTOtherApp, HTOtherApp], nil);
+    });
 }
 
 BOOL HTShareTakeRequest(int64_t *rowID, BOOL *card) {
@@ -181,7 +203,7 @@ BOOL HTShareTakeRequest(int64_t *rowID, BOOL *card) {
     NSDictionary *d = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![d isKindOfClass:NSDictionary.class] || !HTSharing()) return NO;
     double age = NSDate.date.timeIntervalSince1970 - HTNumberIn(d, @"time");
-    if (age < -5 || age > 30) return NO; // yêu cầu cũ, bỏ
+    if (age < -5 || age > 60) return NO; // yêu cầu cũ, bỏ
     *rowID = (int64_t)HTNumberIn(d, @"id");
     *card = HTNumberIn(d, @"card") != 0;
     return YES;
@@ -189,7 +211,7 @@ BOOL HTShareTakeRequest(int64_t *rowID, BOOL *card) {
 
 NSString *HTShareLog(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    return [NSString stringWithFormat:@"Xem chung: %@, file của app này: %@, file của %@: %@, đọc được %lu khách\n", HTSharing() ? @"bật" : @"tắt",
+    return [NSString stringWithFormat:@"Xem chung: %@, file của app này: %@, file của %@: %@, đọc được %lu khách, chuyển app: %@\n", HTSharing() ? @"bật" : @"tắt",
             [fm fileExistsAtPath:HTListFile(kMe).path] ? @"có" : @"KHÔNG", HTOtherApp,
-            [fm fileExistsAtPath:HTListFile(kOther).path] ? @"có" : @"KHÔNG", (unsigned long)HTShareOther().count];
+            [fm fileExistsAtPath:HTListFile(kOther).path] ? @"có" : @"KHÔNG", (unsigned long)HTShareOther().count, gOpened];
 }
