@@ -65,6 +65,7 @@ void HTShareExport(void) {
             @"id": @(c.rowID), @"name": c.name, @"phone": c.phone, @"address": c.address, @"note": c.note,
             @"label": @([HTStore.shared labelWithID:c.labelID].rowID), @"avatar": c.avatar,
             @"created": @(c.createdAt.timeIntervalSince1970), @"updated": @(c.updatedAt.timeIntervalSince1970),
+            @"pinned": @(c.pinned), @"due": @(c.dueAt ? c.dueAt.timeIntervalSince1970 : 0), @"dueText": c.dueText,
             @"chat": c.threadTitle.length ? c.threadTitle : c.threadKey.length ? @"·" : @"",
         }];
     }
@@ -146,6 +147,10 @@ NSArray<HTCustomer *> *HTShareOther(void) {
         c.address = HTText(d, @"address");
         c.note = HTText(d, @"note");
         c.threadTitle = HTText(d, @"chat");
+        c.pinned = HTNumberIn(d, @"pinned") != 0;
+        double due = HTNumberIn(d, @"due");
+        c.dueAt = due > 0 ? [NSDate dateWithTimeIntervalSince1970:due] : nil;
+        c.dueText = HTText(d, @"dueText");
         c.createdAt = [NSDate dateWithTimeIntervalSince1970:HTNumberIn(d, @"created")];
         c.updatedAt = [NSDate dateWithTimeIntervalSince1970:HTNumberIn(d, @"updated")];
         c.foreignLabel = labels[@((int64_t)HTNumberIn(d, @"label"))] ?: unknown;

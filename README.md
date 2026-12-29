@@ -62,3 +62,10 @@ Khách của app kia chỉ xem, gọi và mở chat; muốn sửa thì chọn "S
 
 **Khách trùng SĐT** ở hai app: đầu danh sách hiện nút nhắc, đồng ý thì hai thẻ hiện thành một, có nút chat riêng cho từng app. Dữ liệu trong hai thẻ
 không đổi, tách ra lúc nào cũng được. Nhãn hiện theo thẻ được sửa gần nhất.
+
+## Nhắc hẹn và ghim
+
+- Vuốt thẻ sang trái hoặc nhấn giữ: **Nhắc hẹn**, **Ghim**, và **Xong** khi đang có hẹn. Trong thẻ khách cũng có hai mục này.
+- Đến giờ thì iPhone báo (cần bật thông báo cho app). App đang mở thì tweak hiện dòng nhắc ở trên cùng. Đang bật khóa Face ID thì thông báo không ghi tên khách.
+- Đầu danh sách có dòng **Hôm nay cần liên hệ**, chạm để chỉ xem các khách đó, gồm cả khách quá hẹn.
+- Lịch hẹn và ghim đi kèm file sao lưu. Khách của app kia thì đặt bên app đó.

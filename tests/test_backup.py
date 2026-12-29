@@ -6,6 +6,8 @@ def sql(file, name):
     body = re.sub(r"^\s*//.*$", "", body, flags=re.M)
     return "".join(re.findall(r'"(.*)"', body))
 schema = "".join(sql("HTStore.m", f"kSchemaV{i}") for i in range(1, 5))
+extras, merge_extras = sql("HTStore.m", "kExtras"), sql("HTBackup.m", "kMergeExtras")
+assert schema.count("user_version = 4") == 1 and "user_version" not in extras
 seal, merge = sql("HTBackup.m", "kSeal"), sql("HTBackup.m", "kMerge")
 tmp = tempfile.mkdtemp()
 def add(db, name, label, created, updated, key="", avatar="", note=""):
@@ -55,4 +57,14 @@ assert restore(cur) == (2, 1)
 got = {r[0]: r[1:] for r in cur.execute("SELECT c.name,l.name,c.thread_key FROM customers c JOIN labels l ON l.id=c.label")}
 assert got == {"Khách chỉ có ở máy": ("Nhãn riêng", ""), "Đã sửa trên máy": ("Đang tư vấn", "k3"), "Mới hơn": ("Đã giao", "k4"),
                "Thẻ khác cùng chat": ("Mới", "k2"), "Hoa": ("Đã chốt", ""), "Lan": ("Khách sỉ", "k1")}, got
+# Bản sao lưu cũ không có bảng extras vẫn dùng được (các phép thử trên). Bản mới mang theo ghim và lịch hẹn.
+old.execute(extras); old.execute(extras)
+old.execute("INSERT INTO extras VALUES(?,1,1700.5,'Gọi lại')", (lan,))
+path = os.path.join(tmp, "b2.messhtpn"); old.execute("VACUUM INTO ?", (path,))
+b = sqlite3.connect(path, isolation_level=None); b.executescript("BEGIN;" + seal + "COMMIT;"); b.close()
+merge += merge_extras
+new = sqlite3.connect(":memory:", isolation_level=None); new.executescript(schema + extras)
+add(new, "Khách sẵn có", 0, 5.0, 6.0)  # để mã khách hai máy lệch nhau
+assert restore(new) == (4, 0)
+assert new.execute("SELECT c.name,e.pinned,e.due,e.what FROM extras e JOIN customers c ON c.id=e.customer").fetchall() == [("Lan", 1, 1700.5, "Gọi lại")]
 print("OK")

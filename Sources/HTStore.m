@@ -8,7 +8,7 @@
 - (instancetype)init {
     if ((self = [super init])) {
         _name = @""; _phone = @""; _address = @""; _note = @"";
-        _threadKey = @""; _threadTitle = @""; _threadLink = @""; _avatar = @"";
+        _threadKey = @""; _threadTitle = @""; _threadLink = @""; _avatar = @""; _dueText = @"";
         _photos = @[];
         _labelID = HTDefaultLabelID;
         _createdAt = [NSDate date];
@@ -39,6 +39,10 @@ static const char *const kSchemaV3 =
 static const char *const kSchemaV4 =
     "ALTER TABLE customers ADD COLUMN avatar TEXT NOT NULL DEFAULT '';"
     "PRAGMA user_version = 4;";
+
+// Bảng thêm sau, không đổi user_version để file sao lưu của các bản trước vẫn dùng được. File sao lưu mới có sẵn bảng này.
+static const char *const kExtras =
+    "CREATE TABLE IF NOT EXISTS extras (customer INTEGER PRIMARY KEY, pinned INTEGER NOT NULL, due REAL NOT NULL, what TEXT NOT NULL);";
 
 static void HTBind(sqlite3_stmt *st, int i, NSString *s) {
     sqlite3_bind_text(st, i, (s ?: @"").UTF8String, -1, SQLITE_TRANSIENT);
@@ -102,7 +106,7 @@ static NSString *HTColumn(sqlite3_stmt *st, int i) {
     NSString *path = [HTStore.directory URLByAppendingPathComponent:@"customers.sqlite"].path;
     int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX |
                 SQLITE_OPEN_FILEPROTECTION_COMPLETEUNTILFIRSTUSERAUTHENTICATION;
-    if (sqlite3_open_v2(path.fileSystemRepresentation, &_db, flags, NULL) != SQLITE_OK || ![self migrate]) {
+    if (sqlite3_open_v2(path.fileSystemRepresentation, &_db, flags, NULL) != SQLITE_OK || ![self migrate] || ![self exec:kExtras]) {
         [self fail:error];
         sqlite3_close(_db);
         _db = NULL;
@@ -159,8 +163,9 @@ static NSString *HTColumn(sqlite3_stmt *st, int i) {
     sqlite3_finalize(st);
     if (rc != SQLITE_DONE) return nil;
 
-    if (sqlite3_prepare_v2(_db, "SELECT id,name,phone,address,note,label,created,updated,thread_key,thread_title,thread_link,avatar "
-                                "FROM customers ORDER BY updated DESC", -1, &st, NULL) != SQLITE_OK) {
+    if (sqlite3_prepare_v2(_db, "SELECT id,name,phone,address,note,label,created,updated,thread_key,thread_title,thread_link,avatar,"
+                                "coalesce(e.pinned,0),coalesce(e.due,0),coalesce(e.what,'') "
+                                "FROM customers LEFT JOIN extras e ON e.customer=customers.id ORDER BY updated DESC", -1, &st, NULL) != SQLITE_OK) {
         [self fail:error];
         return nil;
     }
@@ -179,6 +184,10 @@ static NSString *HTColumn(sqlite3_stmt *st, int i) {
         c.threadTitle = HTColumn(st, 9);
         c.threadLink = HTColumn(st, 10);
         c.avatar = HTColumn(st, 11);
+        c.pinned = sqlite3_column_int(st, 12) != 0;
+        double due = sqlite3_column_double(st, 13);
+        c.dueAt = due > 0 ? [NSDate dateWithTimeIntervalSince1970:due] : nil;
+        c.dueText = HTColumn(st, 14);
         c.photos = photos[@(c.rowID)] ?: @[];
         [out addObject:c];
     }
@@ -288,6 +297,14 @@ static NSString *HTColumn(sqlite3_stmt *st, int i) {
     return YES;
 }
 
+- (BOOL)saveExtras:(HTCustomer *)c {
+    if (![self open:nil] || !c.rowID) return NO;
+    BOOL ok = [self run:"INSERT OR REPLACE INTO extras(customer,pinned,due,what) VALUES(?1,?2,?3,?4)"
+                   args:@[@(c.rowID), @(c.pinned ? 1 : 0), @((double)(c.dueAt ? c.dueAt.timeIntervalSince1970 : 0)), c.dueText]];
+    if (ok) _revision++;
+    return ok;
+}
+
 - (void)setPhone:(NSString *)phone for:(HTCustomer *)c {
     if ([self open:nil] && [self run:"UPDATE customers SET phone=?1 WHERE id=?2" args:@[phone, @(c.rowID)]]) {
         c.phone = phone;
@@ -300,6 +317,7 @@ static NSString *HTColumn(sqlite3_stmt *st, int i) {
     if (![self exec:"BEGIN IMMEDIATE"]) return [self fail:error];
     NSArray *old = [[self photosOf:c.rowID] arrayByAddingObjectsFromArray:[self avatarOf:c.rowID]];
     if (![self run:"DELETE FROM photos WHERE customer=?1" args:@[@(c.rowID)]] ||
+        ![self run:"DELETE FROM extras WHERE customer=?1" args:@[@(c.rowID)]] ||
         ![self run:"DELETE FROM customers WHERE id=?1" args:@[@(c.rowID)]] || ![self exec:"COMMIT"])
         return [self rollback:error];
     [self deletePhotoFiles:old except:@[]];

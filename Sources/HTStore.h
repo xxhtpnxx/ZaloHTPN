@@ -25,6 +25,9 @@ static const int64_t HTDefaultLabelID = 0;
 @property (nonatomic, copy) NSArray<NSString *> *photos; // tên file, theo thứ tự
 @property (nonatomic, strong) NSDate *createdAt;
 @property (nonatomic, strong) NSDate *updatedAt;
+@property (nonatomic) BOOL pinned;                          // ghim lên đầu danh sách
+@property (nonatomic, strong, nullable) NSDate *dueAt;       // giờ hẹn, nil nếu không có
+@property (nonatomic, copy) NSString *dueText;               // việc cần làm lúc đó
 /// Khách của app kia, chỉ để xem: nhãn đi kèm. nil nếu là khách của app này.
 @property (nonatomic, strong, nullable) HTLabel *foreignLabel;
 /// Thẻ của cùng người này bên app kia, sau khi người dùng đồng ý gộp. Chỉ có ở khách của app này.
@@ -46,6 +49,8 @@ static const int64_t HTDefaultLabelID = 0;
 - (void)setThreadTitle:(NSString *)title for:(HTCustomer *)customer;
 /// Đổi nhãn; updated là ngày sửa sẽ ghi vào thẻ.
 - (BOOL)setLabel:(int64_t)label updated:(NSDate *)updated for:(HTCustomer *)customer;
+/// Lưu pinned, dueAt, dueText. Không đổi ngày sửa của thẻ.
+- (BOOL)saveExtras:(HTCustomer *)customer;
 - (void)setPhone:(NSString *)phone for:(HTCustomer *)customer;
 - (BOOL)remove:(HTCustomer *)customer error:(NSError **)error;
 

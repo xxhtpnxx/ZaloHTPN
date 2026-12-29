@@ -8,6 +8,7 @@
 static const CGFloat kSize = 32;
 // Vị trí kéo tay, nhớ riêng cho hộp thư và cho màn hình chat (tỉ lệ 0…1 của vùng cho phép).
 static NSString *const kInboxKey = @"ZaloHTPN.posInbox";
+static NSString *const kDueSeenKey = @"ZaloHTPN.dueSeen"; // đã nhắc tới giờ nào
 static NSString *const kChatKey = @"ZaloHTPN.posChat";
 
 /// Nút nhỏ nhưng vùng chạm vẫn đủ 44 điểm.
@@ -52,6 +53,8 @@ static NSString *const kChatKey = @"ZaloHTPN.posChat";
     HTCustomer *_match;    // thẻ của chat đang mở
     BOOL _muted;           // nhóm hoặc chat không phải khách: ẩn nút
     UIView *_toast;
+    NSUInteger _dueRevision;          // lần đọc lịch hẹn gần nhất
+    NSArray<HTCustomer *> *_dues;     // khách đang có hẹn
     void (^_undo)(void);
     BOOL _inChat, _dragging;
     NSUInteger _tick;
@@ -358,7 +361,9 @@ static HTCustomer *HTCurrent(int64_t rowID) {
 }
 
 /// Dòng báo ngắn dưới thanh tiêu đề, kèm nút Hoàn tác, tự tắt sau 6 giây.
-- (void)toast:(NSString *)text undo:(void (^)(void))undo {
+- (void)toast:(NSString *)text undo:(void (^)(void))undo { [self toast:text button:@"Hoàn tác" seconds:6 action:undo]; }
+
+- (void)toast:(NSString *)text button:(NSString *)name seconds:(NSTimeInterval)seconds action:(void (^)(void))undo {
     [self hideToast];
     _undo = [undo copy];
     UIVisualEffectView *box = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
@@ -369,7 +374,7 @@ static HTCustomer *HTCurrent(int64_t rowID) {
     label.numberOfLines = 3;
     label.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:@"Hoàn tác" forState:UIControlStateNormal];
+    [button setTitle:name forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
     [button addTarget:self action:@selector(tapUndo) forControlEvents:UIControlEventTouchUpInside];
     [button setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -393,7 +398,7 @@ static HTCustomer *HTCurrent(int64_t rowID) {
     ]];
     _toast = box;
     __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         typeof(self) me = weakSelf;
         if (me && me->_toast == box) [me hideToast];
     });
@@ -440,11 +445,46 @@ static HTCustomer *HTCurrent(int64_t rowID) {
 }
 
 /// Chat đã có thẻ: nút theo màu nhãn. Chưa có thẻ: nút mờ. Nhóm hoặc không phải khách: ẩn nút.
+/// Nhắc ngay trong app khi vừa tới giờ hẹn, vì app đang mở thì iOS có thể không hiện thông báo.
+- (void)checkDue {
+    if (!_dues || _dueRevision != HTStore.shared.revision) {
+        NSArray<HTCustomer *> *all = [HTStore.shared allCustomers:nil];
+        if (!all) return;
+        _dueRevision = HTStore.shared.revision;
+        _dues = [all filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(HTCustomer *c, NSDictionary *b) { return c.dueAt != nil; }]];
+    }
+    NSUserDefaults *ud = NSUserDefaults.standardUserDefaults;
+    NSDate *now = [NSDate date], *seen = [ud objectForKey:kDueSeenKey];
+    if (![seen isKindOfClass:NSDate.class]) { [ud setObject:now forKey:kDueSeenKey]; return; }
+    HTCustomer *last = nil;
+    NSUInteger count = 0;
+    for (HTCustomer *c in _dues) {
+        if ([c.dueAt compare:seen] != NSOrderedDescending || [c.dueAt compare:now] == NSOrderedDescending) continue;
+        count++;
+        if (!last || [c.dueAt compare:last.dueAt] == NSOrderedDescending) last = c;
+    }
+    if (!last) return;
+    [ud setObject:now forKey:kDueSeenKey];
+    NSString *name = last.name.length ? last.name : last.phone;
+    NSString *text = count > 1 ? [NSString stringWithFormat:@"%lu khách đến hẹn", (unsigned long)count]
+        : HTLockEnabled() ? @"Có một khách đến hẹn" : [NSString stringWithFormat:@"Đến hẹn: %@\n%@", name, last.dueText];
+    int64_t rowID = last.rowID;
+    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeWarning];
+    __weak typeof(self) weakSelf = self;
+    [self toast:text button:count > 1 ? @"Xem" : @"Mở thẻ" seconds:15 action:^{
+        [weakSelf authenticate:^(BOOL ok) {
+            HTCustomer *c = count > 1 ? nil : HTCurrent(rowID);
+            if (ok && !weakSelf.presentedViewController) [weakSelf showCard:c ? [[HTEditViewController alloc] initWithCustomer:c] : nil];
+        }];
+    }];
+}
+
 - (void)refreshButton {
     if (self.presentedViewController || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     // Chế độ nguồn điện thấp: 2 giây kiểm tra một lần thay vì nửa giây.
     _tick++;
     if (NSProcessInfo.processInfo.lowPowerModeEnabled && _tick % 4) return;
+    if (_tick % 20 == 0) [self checkDue];
     HTThread *t = [HTThread currentInScene:self.view.window.windowScene];
     [self setInChat:t != nil];
     if (_shownPlace != HTPlace(self.view.window)) [self chooseButton]; // vừa đổi trong cài đặt
@@ -582,6 +622,7 @@ static HTCustomer *HTCurrent(int64_t rowID) {
 - (void)enteringForeground { _autoPrompt = _needsUnlock; }
 
 - (void)becameActive {
+    _tick = 19; // lần kiểm tra kế tiếp sẽ xem lịch hẹn
     if (!_needsUnlock) { [self hideCover]; return; }
     if (!_autoPrompt) return;
     _autoPrompt = NO;
@@ -642,6 +683,7 @@ __attribute__((constructor)) static void HTInit(void) {
         }];
         [nc addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:main usingBlock:^(NSNotification *n) {
             HTShareExport();
+            HTReminderSync(); // app chủ có thể đã xóa hết thông báo đang chờ
             [root() enteredBackground];
         }];
         [nc addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:main usingBlock:^(NSNotification *n) {

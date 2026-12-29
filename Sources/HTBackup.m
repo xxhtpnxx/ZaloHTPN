@@ -43,6 +43,11 @@ static const char *const kMerge =
     "INSERT OR IGNORE INTO main.photos(file,customer,position) SELECT p.file,inc.cur,p.position"
     " FROM b.photos p JOIN inc ON inc.old=p.customer WHERE p.file IN (SELECT name FROM b.files);";
 
+// Ghim và lịch hẹn, chỉ có trong file sao lưu của các bản mới.
+static const char *const kMergeExtras =
+    "INSERT OR REPLACE INTO main.extras(customer,pinned,due,what)"
+    " SELECT inc.cur,e.pinned,e.due,e.what FROM b.extras e JOIN inc ON inc.old=e.customer;";
+
 #pragma mark - Tiện ích
 
 static NSError *HTFail(NSString *message, sqlite3 *db) {
@@ -268,7 +273,8 @@ static sqlite3 *HTOpenBackup(NSURL *file, NSError **error) {
     sqlite3 *db = self.handle;
     if (!HTRunPath(db, "ATTACH DATABASE ?1 AS b", file.path)) return HTFail(@"Không mở được file sao lưu", db);
     NSError *error = nil;
-    if (!HTExec(db, "BEGIN IMMEDIATE") || !HTExec(db, kMerge)) error = HTFail(@"Khôi phục lỗi, dữ liệu trên máy giữ nguyên", db);
+    if (!HTExec(db, "BEGIN IMMEDIATE") || !HTExec(db, kMerge) ||
+        (HTNumber(db, "SELECT count(*) FROM b.sqlite_master WHERE type='table' AND name='extras'") == 1 && !HTExec(db, kMergeExtras))) error = HTFail(@"Khôi phục lỗi, dữ liệu trên máy giữ nguyên", db);
     if (!error) {
         *added = (NSInteger)HTNumber(db, "SELECT count(*) FROM inc WHERE isnew=1");
         *updated = (NSInteger)HTNumber(db, "SELECT count(*) FROM inc WHERE isnew=0");

@@ -65,6 +65,22 @@ static HTCustomer *HTNewer(HTCustomer *c) {
     return c.twin && [c.twin.updatedAt compare:c.updatedAt] == NSOrderedDescending ? c.twin : c;
 }
 
+static BOOL HTPinned(HTCustomer *c) { return c.pinned || c.twin.pinned; }
+
+/// Thẻ mang lịch hẹn sớm nhất trong hai thẻ đã gộp, nil nếu không có hẹn.
+static HTCustomer *HTDueCard(HTCustomer *c) {
+    if (!c.twin.dueAt) return c.dueAt ? c : nil;
+    return c.dueAt && [c.dueAt compare:c.twin.dueAt] != NSOrderedDescending ? c : c.twin;
+}
+
+/// Đến hẹn trong hôm nay, hoặc đã quá hẹn.
+static BOOL HTDueToday(HTCustomer *c) {
+    NSDate *due = HTDueCard(c).dueAt;
+    if (!due) return NO;
+    NSCalendar *cal = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    return due.timeIntervalSinceNow < 0 || [cal isDateInToday:due];
+}
+
 /// Một khách một khung: ảnh, tên, nhãn và giờ ở góc phải; bên dưới là nhu cầu, nút gọi và mở chat.
 @interface HTMiniButton : UIButton
 @end
@@ -267,8 +283,15 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _dot.image = [[UIImage systemImageNamed:@"circle.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:7]]
         imageWithTintColor:HTColor(label.rgb) renderingMode:UIImageRenderingModeAlwaysOriginal];
     // Đặt kèm phông và màu trong chữ để không bị kiểu chữ chung của app chủ đè lên.
-    _name.attributedText = [[NSAttributedString alloc] initWithString:c.name.length ? c.name : c.phone
+    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:c.name.length ? c.name : c.phone
         attributes:@{NSFontAttributeName: HTFont(_tagged ? 16 : 16.5, UIFontWeightSemibold), NSForegroundColorAttributeName: HTFrameInk(HTInkName)}];
+    if (HTPinned(c)) {
+        UIImage *pin = [[UIImage systemImageNamed:@"pin.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:11]]
+            imageWithTintColor:HTColor(0xE8820C) renderingMode:UIImageRenderingModeAlwaysOriginal];
+        [title insertAttributedString:[[NSAttributedString alloc] initWithString:@" "] atIndex:0];
+        [title insertAttributedString:[NSAttributedString attributedStringWithAttachment:[NSTextAttachment textAttachmentWithImage:pin]] atIndex:0];
+    }
+    _name.attributedText = title;
     _name.lineBreakMode = NSLineBreakByTruncatingTail;
     _corner.text = [NSString stringWithFormat:@"%@ · %@", label.name, HTShortWhen(date)];
 
@@ -294,8 +317,19 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     if (more.length && !note.length) note = more;
     else if (more.length && ![HTFold(note) containsString:HTFold(more)]) note = [NSString stringWithFormat:@"%@ · %@", note, more];
     NSString *other = c.address.length ? [c.address stringByReplacingOccurrencesOfString:@"\n" withString:@", "] : c.name.length ? c.phone : @"";
-    _note.text = note.length ? note : other.length ? other : @"Chưa ghi nhu cầu";
-    _note.textColor = HTFrameInk(note.length ? HTInkNote : HTInkDetail);
+    NSString *shown = note.length ? note : other.length ? other : @"Chưa ghi nhu cầu";
+    NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:shown
+        attributes:@{NSFontAttributeName: HTFont(14, UIFontWeightRegular), NSForegroundColorAttributeName: HTFrameInk(note.length ? HTInkNote : HTInkDetail)}];
+    HTCustomer *dueCard = HTDueCard(c);
+    if (dueCard) { // lịch hẹn đứng trước ghi chú: cam, quá giờ thì đỏ
+        BOOL dark = HTIsDarkColor(HTFrameInk(HTInkFill)), late = dueCard.dueAt.timeIntervalSinceNow < 0;
+        uint32_t color = late ? (dark ? 0xFF8A80 : 0xB3261E) : dark ? 0xFFB45A : 0x9A5200;
+        NSString *when = [NSString stringWithFormat:@"%@%@%@\n", HTDueWhen(dueCard.dueAt), dueCard.dueText.length ? @" · " : @"", dueCard.dueText];
+        [line insertAttributedString:[[NSAttributedString alloc] initWithString:when
+            attributes:@{NSFontAttributeName: HTFont(13, UIFontWeightSemibold), NSForegroundColorAttributeName: HTColor(color)}] atIndex:0];
+    }
+    _note.attributedText = line;
+    _note.lineBreakMode = NSLineBreakByTruncatingTail;
 
     BOOL linked = c.threadKey.length || c.threadTitle.length;
     UIImageSymbolConfiguration *size = [UIImageSymbolConfiguration configurationWithPointSize:14.5 weight:UIImageSymbolWeightSemibold];
@@ -322,7 +356,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
         _phone.tintColor = UIColor.whiteColor;
         if (linked) { _chat.backgroundColor = brand; _chat.tintColor = UIColor.whiteColor; }
         if (c.foreignLabel && !linked) _chat.hidden = YES;
-        _name.accessibilityLabel = [NSString stringWithFormat:@"%@, khách %@", _name.text, twin ? @"cả Messenger và Zalo" : zalo ? @"Zalo" : @"Messenger"];
+        _name.accessibilityLabel = [NSString stringWithFormat:@"%@, khách %@", c.name.length ? c.name : c.phone, twin ? @"cả Messenger và Zalo" : zalo ? @"Zalo" : @"Messenger"];
         _other.hidden = !twin.threadTitle.length;
         if (twin) {
             _tag.text = @"Cả hai";
@@ -342,7 +376,7 @@ static UIFont *HTFont(CGFloat size, UIFontWeight weight) {
     _photo.image = nil;
     // Trong lúc chờ ảnh, hoặc chưa có ảnh: chữ cái đầu của tên trên nền màu, mỗi tên một màu cố định.
     static const uint32_t shades[] = {0x3F6E9E, 0x8A5A9C, 0x2F7D6B, 0xA5593B, 0x5B6B2F, 0x9A4560};
-    NSString *who = _name.text ?: @"", *last = [[who stringByTrimmingCharactersInSet:space] componentsSeparatedByString:@" "].lastObject;
+    NSString *who = c.name.length ? c.name : c.phone, *last = [[who stringByTrimmingCharactersInSet:space] componentsSeparatedByString:@" "].lastObject;
     unsigned sum = 0;
     for (NSUInteger i = 0; i < who.length; i++) sum += [who characterAtIndex:i];
     _letter.text = last.length ? [last substringWithRange:[last rangeOfComposedCharacterSequenceAtIndex:0]].uppercaseString : @"";
@@ -411,7 +445,9 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     NSArray<HTCustomer *> *_mine; // chỉ của app này
     BOOL _merged;                 // đang gộp với app kia
     NSArray<NSArray<HTCustomer *> *> *_asks; // các cặp trùng SĐT chờ hỏi
-    UIButton *_dup;
+    UIButton *_dup, *_today; // hai dòng nhắc dưới hàng nút: trùng SĐT, đến hẹn
+    NSUInteger _dueCount;
+    BOOL _onlyDue;           // chỉ xem khách đến hẹn hôm nay
     UISegmentedControl *_source;  // Cả hai, Mess, Zalo
     NSArray<HTCustomer *> *_shown;
     int64_t _filter; // -1 = tất cả
@@ -548,10 +584,14 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     _dup.hidden = YES;
     [_dup addTarget:self action:@selector(askNext) forControlEvents:UIControlEventTouchUpInside];
     [box addSubview:_dup];
+    _today = [UIButton buttonWithType:UIButtonTypeSystem];
+    _today.hidden = YES;
+    [_today addTarget:self action:@selector(toggleToday) forControlEvents:UIControlEventTouchUpInside];
+    [box addSubview:_today];
     _source.hidden = YES;
     NSDictionary *font = @{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightMedium]};
     [_source setTitleTextAttributes:font forState:UIControlStateNormal];
-    [_source addTarget:self action:@selector(refresh) forControlEvents:UIControlEventValueChanged];
+    [_source addTarget:self action:@selector(pickSource) forControlEvents:UIControlEventValueChanged];
     [box addSubview:_source];
     return box;
 }
@@ -565,9 +605,11 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 - (void)layoutHeader {
     CGFloat w = self.tableView.bounds.size.width, grid = _chips.gridHeight;
     if (!_when || w < 100) return;
-    CGFloat first = _merged ? 46 : 0, extra = _asks.count ? 46 : 0, height = first + grid + 38 + extra + 12 + 8;
+    CGFloat first = _merged ? 46 : 0, extra = (_asks.count ? 46 : 0) + (_dueCount ? 46 : 0), height = first + grid + 38 + extra + 12 + 8;
     _dup.hidden = !_asks.count;
-    _dup.frame = CGRectMake(10, first + grid + 46, w - 20, 38);
+    _today.hidden = !_dueCount;
+    _today.frame = CGRectMake(10, first + grid + 46, w - 20, 38);
+    _dup.frame = CGRectMake(10, first + grid + (_dueCount ? 92 : 46), w - 20, 38);
     _source.hidden = !_merged;
     _source.frame = CGRectMake(10, 2, w - 20, 36);
     BOOL changed = fabs(_top.frame.size.height - height) > 0.5 || fabs(_top.frame.size.width - w) > 0.5;
@@ -641,6 +683,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 }
 
 - (void)setPeriod:(HTPeriod)period {
+    _onlyDue = NO;
     _period = period;
     [self refresh];
 }
@@ -859,11 +902,35 @@ static NSString *HTPeriodDetail(HTPeriod p) {
 }
 
 - (void)applyFilter:(int64_t)filter {
+    _onlyDue = NO;
     _filter = filter;
     [self refresh];
 }
 
 - (void)cameBack { if (self.viewIfLoaded.window && !self.presentedViewController) [self reload]; }
+
+- (void)banner:(UIButton *)b title:(NSString *)title symbol:(NSString *)symbol rgb:(uint32_t)rgb {
+    UIButtonConfiguration *cfg = UIButtonConfiguration.filledButtonConfiguration;
+    cfg.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]}];
+    cfg.image = [UIImage systemImageNamed:symbol];
+    cfg.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:13];
+    cfg.imagePadding = 7;
+    cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
+    cfg.background.cornerRadius = 8;
+    cfg.baseBackgroundColor = HTColor(rgb);
+    cfg.baseForegroundColor = UIColor.whiteColor;
+    b.configuration = cfg;
+}
+
+- (void)pickSource {
+    _onlyDue = NO;
+    [self refresh];
+}
+
+- (void)toggleToday {
+    _onlyDue = !_onlyDue;
+    [self refresh];
+}
 
 - (void)reload {
     NSError *error;
@@ -878,17 +945,7 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     for (HTCustomer *c in _mine) if (c.twin) [rest removeObjectIdenticalTo:c.twin];
     _all = rest.count ? [_mine ?: @[] arrayByAddingObjectsFromArray:rest] : _mine;
     if (_asks.count) {
-        UIButtonConfiguration *cfg = UIButtonConfiguration.filledButtonConfiguration;
-        cfg.attributedTitle = [[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%lu cặp trùng SĐT, chạm để xem", (unsigned long)_asks.count]
-                                                              attributes:@{NSFontAttributeName: [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold]}];
-        cfg.image = [UIImage systemImageNamed:@"person.2.fill"];
-        cfg.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:13];
-        cfg.imagePadding = 7;
-        cfg.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-        cfg.background.cornerRadius = 8;
-        cfg.baseBackgroundColor = HTColor(0xA85800);
-        cfg.baseForegroundColor = UIColor.whiteColor;
-        _dup.configuration = cfg;
+        [self banner:_dup title:[NSString stringWithFormat:@"%lu cặp trùng SĐT, chạm để xem", (unsigned long)_asks.count] symbol:@"person.2.fill" rgb:0xA85800];
     }
     HTShareExport();
     [self refresh];
@@ -902,9 +959,16 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     NSMutableDictionary<NSNumber *, NSNumber *> *counts = [NSMutableDictionary dictionary]; // -1 = đang theo
     NSInteger source = _merged ? _source.selectedSegmentIndex : 0;
     __block struct { NSInteger n[2], both; } apps = {{0, 0}, 0};
+    _dueCount = 0;
+    if (!self.onPick) for (HTCustomer *c in _all) _dueCount += HTDueToday(c);
+    if (!_dueCount) _onlyDue = NO;
+    BOOL onlyDue = _onlyDue;
+    if (_dueCount) [self banner:_today title:onlyDue ? @"Đang xem khách đến hẹn, chạm để xem tất cả" : [NSString stringWithFormat:@"Hôm nay cần liên hệ %lu khách", (unsigned long)_dueCount]
+                         symbol:onlyDue ? @"xmark" : @"bell.fill" rgb:0xA8322A];
     // Đang theo: bỏ khách đã chốt. Khi tìm kiếm hoặc chọn khách để gắn chat thì vẫn hiện đủ.
     BOOL everyone = query.length || self.onPick;
     _shown = [_all filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(HTCustomer *c, NSDictionary *b) {
+        if (onlyDue) return HTDueToday(c); // xem lịch hẹn thì bỏ qua các bộ lọc khác
         NSDate *date = [self dateOf:c];
         if ([date compare:from] == NSOrderedAscending || [date compare:to] != NSOrderedAscending) return NO;
         int64_t label = HTNewer(c).labelID;
@@ -918,13 +982,15 @@ static NSString *HTPeriodDetail(HTPeriod p) {
         NSString *hay = HTFold([@[c.name, c.phone, c.address, c.note, c.threadTitle, c.twin.name ?: @"", c.twin.phone ?: @"", c.twin.address ?: @"", c.twin.note ?: @""] componentsJoinedByString:@"\n"]);
         return [hay containsString:query];
     }]];
-    // Xếp theo đúng ngày hiện ở góc khung, mới nhất lên đầu.
+    // Khách ghim lên đầu, rồi theo đúng ngày hiện ở góc khung, mới nhất trước. Xem lịch hẹn thì xếp theo giờ hẹn.
     _shown = [_shown sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(HTCustomer *a, HTCustomer *b) {
+        if (onlyDue) return [HTDueCard(a).dueAt compare:HTDueCard(b).dueAt];
+        if (HTPinned(a) != HTPinned(b)) return HTPinned(a) ? NSOrderedAscending : NSOrderedDescending;
         return [[self dateOf:b] compare:[self dateOf:a]];
     }];
     [self rebuildWhen];
-    _chips.counts = counts;
-    if (_merged) {
+    if (!onlyDue) _chips.counts = counts;
+    if (_merged && !onlyDue) {
         [_source setTitle:[NSString stringWithFormat:@"Cả hai  %ld", (long)(apps.n[0] + apps.n[1] - apps.both)] forSegmentAtIndex:0];
         [_source setTitle:[NSString stringWithFormat:@"Mess  %ld", (long)apps.n[0]] forSegmentAtIndex:1];
         [_source setTitle:[NSString stringWithFormat:@"Zalo  %ld", (long)apps.n[1]] forSegmentAtIndex:2];
@@ -1135,6 +1201,75 @@ static NSString *HTPeriodDetail(HTPeriod p) {
     });
 }
 
+#pragma mark - Ghim và nhắc hẹn
+
+- (void)togglePin:(HTCustomer *)c {
+    c.pinned = !c.pinned;
+    if (![HTStore.shared saveExtras:c]) { c.pinned = !c.pinned; HTShowError(self, @"Không ghim được", nil); return; }
+    [[UIImpactFeedbackGenerator new] impactOccurred];
+    [self refresh];
+}
+
+- (void)remind:(HTCustomer *)c {
+    __weak typeof(self) weakSelf = self;
+    [HTReminderViewController showFor:c from:self done:^{ [weakSelf refresh]; }];
+}
+
+- (void)finishDue:(HTCustomer *)c {
+    NSDate *date = c.dueAt;
+    NSString *text = c.dueText;
+    if (!HTSetDue(c, nil, @"")) { HTShowError(self, @"Không lưu được", nil); return; }
+    [self refresh];
+    __weak typeof(self) weakSelf = self;
+    HTNotice(self.navigationController.view, [@"Đã xong: " stringByAppendingString:c.name.length ? c.name : c.phone], ^{
+        HTSetDue(c, date, text);
+        [weakSelf reload];
+    });
+}
+
+/// Vuốt thẻ sang trái: nhắc hẹn, ghim, và Xong nếu đang có hẹn. Khách của app kia thì sửa bên app đó.
+- (UISwipeActionsConfiguration *)tableView:(UITableView *)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath {
+    HTCustomer *c = _shown[indexPath.row];
+    if (self.onPick || c.foreignLabel) return nil;
+    __weak typeof(self) weakSelf = self;
+    UIContextualAction *due = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:c.dueAt ? @"Đổi hẹn" : @"Nhắc hẹn"
+        handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) { done(YES); [weakSelf remind:c]; }];
+    due.image = [UIImage systemImageNamed:@"bell.fill"];
+    due.backgroundColor = HTColor(0x1769D6);
+    UIContextualAction *pin = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:c.pinned ? @"Bỏ ghim" : @"Ghim"
+        handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) { done(YES); [weakSelf togglePin:c]; }];
+    pin.image = [UIImage systemImageNamed:c.pinned ? @"pin.slash.fill" : @"pin.fill"];
+    pin.backgroundColor = HTColor(0xB3640A);
+    NSMutableArray *actions = [NSMutableArray arrayWithObjects:due, pin, nil];
+    if (c.dueAt) {
+        UIContextualAction *finish = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleNormal title:@"Xong"
+            handler:^(UIContextualAction *a, UIView *v, void (^done)(BOOL)) { done(YES); [weakSelf finishDue:c]; }];
+        finish.image = [UIImage systemImageNamed:@"checkmark"];
+        finish.backgroundColor = HTColor(0x23794A);
+        [actions insertObject:finish atIndex:0];
+    }
+    UISwipeActionsConfiguration *cfg = [UISwipeActionsConfiguration configurationWithActions:actions];
+    cfg.performsFirstActionWithFullSwipe = NO;
+    return cfg;
+}
+
+/// Nhấn giữ thẻ: cùng các việc như khi vuốt.
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point {
+    HTCustomer *c = _shown[indexPath.row];
+    if (self.onPick || c.foreignLabel) return nil;
+    __weak typeof(self) weakSelf = self;
+    return [UIContextMenuConfiguration configurationWithIdentifier:nil previewProvider:nil actionProvider:^UIMenu *(NSArray<UIMenuElement *> *suggested) {
+        NSMutableArray *items = [NSMutableArray array];
+        if (c.dueAt) [items addObject:[UIAction actionWithTitle:@"Đã xong lịch hẹn" image:[UIImage systemImageNamed:@"checkmark.circle"] identifier:nil
+                                                        handler:^(__kindof UIAction *a) { [weakSelf finishDue:c]; }]];
+        [items addObject:[UIAction actionWithTitle:c.dueAt ? @"Đổi lịch hẹn…" : @"Nhắc hẹn…" image:[UIImage systemImageNamed:@"bell"] identifier:nil
+                                           handler:^(__kindof UIAction *a) { [weakSelf remind:c]; }]];
+        [items addObject:[UIAction actionWithTitle:c.pinned ? @"Bỏ ghim" : @"Ghim lên đầu" image:[UIImage systemImageNamed:c.pinned ? @"pin.slash" : @"pin"] identifier:nil
+                                           handler:^(__kindof UIAction *a) { [weakSelf togglePin:c]; }]];
+        return [UIMenu menuWithTitle:@"" children:items];
+    }];
+}
+
 static NSString *HTBrief(HTCustomer *c) {
     NSString *note = [c.note stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
     if (note.length > 70) note = [[note substringWithRange:[note rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 70)]] stringByAppendingString:@"…"];
@@ -1196,6 +1331,7 @@ static NSString *HTBrief(HTCustomer *c) {
 /// Khách của app kia: xem nhanh; sửa thì chuyển sang app đó.
 - (void)peek:(HTCustomer *)c {
     NSMutableArray *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"Khách bên %@ · %@", HTOtherApp, c.foreignLabel.name]];
+    if (c.dueAt) [lines addObject:[NSString stringWithFormat:@"Hẹn: %@ %@", HTDueWhen(c.dueAt), c.dueText]];
     for (NSString *s in @[c.phone, c.address, c.note]) if (s.length) [lines addObject:s];
     HTSheet *sheet = [[HTSheet alloc] initWithName:c.name.length ? c.name : c.phone detail:[lines componentsJoinedByString:@"\n"]];
     NSMutableArray *primary = [NSMutableArray array], *small = [NSMutableArray array];

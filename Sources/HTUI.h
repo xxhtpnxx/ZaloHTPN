@@ -159,6 +159,20 @@ void HTOpenChatInScene(HTCustomer *customer, UIWindowScene *scene);
 /// Kết quả từng kiểu link ở lần mở gần nhất, không chứa mã chat.
 NSString *HTOpenChatLog(void);
 
+#pragma mark - Nhắc hẹn
+
+/// "Hôm nay 15:00", "Ngày mai 09:00", "T5 31/12 09:00"; đã qua giờ thì có chữ "Quá hẹn" ở đầu.
+NSString *HTDueWhen(NSDate *date);
+/// Đặt lại các thông báo của iOS cho khớp với lịch hẹn đang lưu.
+void HTReminderSync(void);
+/// Đổi lịch hẹn của khách, date nil là bỏ. NO nếu không lưu được.
+BOOL HTSetDue(HTCustomer *customer, NSDate *_Nullable date, NSString *text);
+
+@interface HTReminderViewController : UIViewController
+/// Mở bảng chọn giờ hẹn. done được gọi sau khi lịch hẹn đã đổi.
++ (void)showFor:(HTCustomer *)customer from:(UIViewController *)from done:(void (^)(void))done;
+@end
+
 #pragma mark - Bảng chọn
 
 @interface HTSheetItem : NSObject

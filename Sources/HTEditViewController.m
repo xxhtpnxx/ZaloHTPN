@@ -35,6 +35,7 @@ static NSString *HTClean(NSString *s) {
     BOOL _scanning, _quiet;
     NSString *_autoPhone; // số vừa tự điền, để ghi chú dưới ô
     BOOL _unlink;
+    UITableViewCell *_dueCell, *_pinCell;
     BOOL _stale; // bảng cần dựng lại khi gõ xong
 }
 
@@ -155,8 +156,34 @@ static NSString *HTClean(NSString *s) {
         [sections insertObject:@[_threadCell] atIndex:1];
         [sections addObject:@[_unlinkCell]];
     }
-    if (_customer.rowID) [sections addObject:@[_deleteCell]];
+    if (_customer.rowID) {
+        if (!_dueCell) {
+            _dueCell = [self actionCell:@"" symbol:@"bell" color:UIColor.labelColor];
+            _pinCell = [self actionCell:@"" symbol:@"pin" color:UIColor.labelColor];
+            [self showExtras];
+        }
+        [sections insertObject:@[_dueCell, _pinCell] atIndex:[sections indexOfObjectIdenticalTo:_noteRows] + 1];
+        [sections addObject:@[_deleteCell]];
+    }
     return sections;
+}
+
+/// Lịch hẹn và ghim, đổi là lưu ngay, không chờ bấm Lưu.
+- (void)showExtras {
+    UIListContentConfiguration *due = UIListContentConfiguration.subtitleCellConfiguration;
+    BOOL set = _customer.dueAt != nil;
+    due.text = set ? HTDueWhen(_customer.dueAt) : @"Đặt lịch nhắc";
+    due.secondaryText = set ? _customer.dueText : nil;
+    due.textProperties.color = set ? UIColor.labelColor : HTAccent();
+    due.image = [UIImage systemImageNamed:set ? @"bell.fill" : @"bell"];
+    due.imageProperties.tintColor = set ? UIColor.systemOrangeColor : HTAccent();
+    _dueCell.contentConfiguration = due;
+    UIListContentConfiguration *pin = UIListContentConfiguration.cellConfiguration;
+    pin.text = @"Ghim lên đầu danh sách";
+    pin.image = [UIImage systemImageNamed:_customer.pinned ? @"pin.fill" : @"pin"];
+    pin.imageProperties.tintColor = _customer.pinned ? UIColor.systemOrangeColor : HTAccent();
+    _pinCell.contentConfiguration = pin;
+    _pinCell.accessoryType = _customer.pinned ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
 }
 
 - (UIView *)headRow {
@@ -643,6 +670,9 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
     HTCustomer *c = [HTCustomer new];
     c.rowID = _customer.rowID;
     c.createdAt = _customer.createdAt;
+    c.pinned = _customer.pinned;
+    c.dueAt = _customer.dueAt;
+    c.dueText = _customer.dueText;
     c.name = name;
     c.phone = phone;
     c.address = HTClean(_address.text);
@@ -707,7 +737,7 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
     NSArray *rows = _sections[section];
     if (section == 0) return self.notice;
     return rows == _labelRows ? @"Nhãn" : rows == _infoRows ? @"Số điện thoại" : rows == _photoRows ? @"Ảnh" : rows == _addressRows ? @"Địa chỉ" :
-           rows == _noteRows ? @"Ghi chú, nhu cầu khách" : rows.firstObject == _threadCell ? @"Đoạn chat" : nil;
+           rows == _noteRows ? @"Ghi chú, nhu cầu khách" : rows.firstObject == _threadCell ? @"Đoạn chat" : rows.firstObject == _dueCell ? @"Nhắc hẹn" : nil;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
@@ -750,6 +780,16 @@ static void HTLoadPicked(PHPickerResult *r, void (^done)(id item)) {
     } else if (cell == _unlinkCell) {
         _unlink = YES;
         [self rebuildSections];
+    } else if (cell == _dueCell) {
+        __weak typeof(self) weakSelf = self;
+        [HTReminderViewController showFor:_customer from:self done:^{ [weakSelf showExtras]; }];
+    } else if (cell == _pinCell) {
+        _customer.pinned = !_customer.pinned;
+        if (![HTStore.shared saveExtras:_customer]) {
+            _customer.pinned = !_customer.pinned;
+            HTShowError(self, @"Không ghim được", nil);
+        }
+        [self showExtras];
     } else if (cell == _deleteCell) {
         [self confirmDelete];
     }
